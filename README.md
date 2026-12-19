@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/1wyler1/zapretui/releases/latest"><img alt="Последняя версия" src="https://img.shields.io/github/v/release/1wyler1/zapretui?label=версия&amp;color=ff9377&amp;labelColor=35242b"></a>
-  <a href="https://github.com/1wyler1/zapretui/releases"><img alt="Скачивания файлов релизов" src="https://img.shields.io/github/downloads/1wyler1/zapretui/total?label=скачиваний%20файлов&amp;color=ff9377&amp;labelColor=35242b"></a>
+  <a href="https://github.com/1wyler1/zapretui/releases/latest"><img alt="Последняя версия" src="https://img.shields.io/github/v/release/1wyler1/zapretui?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&amp;color=ff9377&amp;labelColor=35242b"></a>
+  <a href="https://github.com/1wyler1/zapretui/releases"><img alt="Скачивания файлов релизов" src="https://img.shields.io/github/downloads/1wyler1/zapretui/total?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D0%B9%20%D1%84%D0%B0%D0%B9%D0%BB%D0%BE%D0%B2&amp;color=ff9377&amp;labelColor=35242b"></a>
 </p>
 
 **ZapretUI** — приложение для Windows x64, которое помогает открывать YouTube, Discord и другие сервисы при ограничениях в вашей сети. Если для YouTube лучше работает одна стратегия, а для Discord другая, **Adaptive** объединит их в одном профиле. Переключать настройки вручную не придётся.
