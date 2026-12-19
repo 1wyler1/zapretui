@@ -11,7 +11,7 @@
 
 **ZapretUI** — приложение для Windows x64, которое помогает открывать YouTube, Discord и другие сервисы при ограничениях в вашей сети. Если для YouTube лучше работает одна стратегия, а для Discord другая, **Adaptive** объединит их в одном профиле. Переключать настройки вручную не придётся.
 
-[Сайт проекта](https://1wyler1.github.io/zapretui/) · [Скачать установщик](https://github.com/1wyler1/zapretui/releases/latest/download/ZapretUI-Setup.exe) · [Что нового и SHA-256](https://github.com/1wyler1/zapretui/releases/latest) · [Проверка VirusTotal](#почему-virustotal-показывает-срабатывания) · [Все версии](https://github.com/1wyler1/zapretui/releases)
+[Сайт проекта](https://1wyler1.github.io/zapretui/) · [Скачать установщик](https://github.com/1wyler1/zapretui/releases/latest/download/ZapretUI-Setup.exe) · [Что нового и SHA-256](https://github.com/1wyler1/zapretui/releases/latest) · [Проверка VirusTotal](#почему-антивирусы-реагируют-на-zapretui) · [Все версии](https://github.com/1wyler1/zapretui/releases)
 
 ## Первый запуск
 
@@ -49,17 +49,29 @@
 | Запустить подключение | Запустить выбранный файл `general*.bat` | Нажать «Подключить» или запустить подбор Adaptive |
 | Настроить автозапуск | Выбрать `Install Service` в меню `service.bat` | Включить автозапуск в настройках приложения |
 
-## Почему VirusTotal показывает срабатывания?
+## Почему антивирусы реагируют на ZapretUI?
 
-19 декабря 2026 года **3 из 67 антивирусов** отметили установщик `ZapretUI-Setup.exe` версии **1.0.1**. [Открыть отчёт VirusTotal](https://www.virustotal.com/gui/file/bf70c775e3125c70d3649b96f008cf06ba428e0a1a2ca1bd68981e3cb88cc17e). При повторной проверке результаты могут измениться.
+19 декабря 2026 года я проверил установщик **ZapretUI 1.0.1** на VirusTotal. Сработали **3 антивируса из 67**. Разберу каждый случай.
 
-| Антивирус | Что показала проверка |
-| --- | --- |
-| **Kaspersky** · `Not-a-virus:HEUR:RiskTool.Multi.WinDivert.gen` | Антивирус указывает на WinDivert. ZapretUI использует этот драйвер для обработки сетевых пакетов. У драйвера действительная цифровая подпись, и он побайтово совпадает с [официальной сборкой WinDivert 2.2.2-A](https://github.com/basil00/WinDivert/releases/tag/v2.2.2) для x64. |
-| **Microsoft** · `Trojan:Win32/Wacatac.B!ml` | При отдельной проверке установщика и папки приложения локальный Microsoft Defender с базами от 18 декабря 2026 года угроз не обнаружил. Причину расхождения установить не удалось. |
-| **VBA32** · `Trojan.Win64.Generic` | Это общее название обнаружения. Из отчёта неясно, какой файл или какое действие вызвало срабатывание. |
+### Kaspersky — RiskTool.Multi.WinDivert.gen
 
-WinDivert объясняет отметку Kaspersky. Для Microsoft и VBA32 ложное срабатывание пока не подтверждено. Если ваш антивирус блокирует файл, не отключайте защиту и не добавляйте файл в исключения.
+Для обработки сетевых пакетов ZapretUI использует драйвер WinDivert. С ним же работает [оригинальный zapret2](https://github.com/bol-van/zapret2) под Windows. Драйвер позволяет перехватывать и изменять трафик, поэтому Kaspersky относит его к категории RiskTool.
+
+Я сверил `WinDivert64.sys` из установщика с файлом из [официальной сборки WinDivert 2.2.2-A](https://github.com/basil00/WinDivert/releases/tag/v2.2.2). Они совпадают байт в байт. Цифровая подпись драйвера действительна.
+
+### Microsoft и VBA32
+
+Я считаю, что это ложные срабатывания. Microsoft указал `Trojan:Win32/Wacatac.B!ml`, а VBA32 — `Trojan.Win64.Generic`. В [сводке поведенческого анализа VirusTotal](https://www.virustotal.com/gui/file/bf70c775e3125c70d3649b96f008cf06ba428e0a1a2ca1bd68981e3cb88cc17e/behavior) для этого же установщика в поле **Detections** указано **NOT FOUND**.
+
+Что могло вызвать подозрения? Установщик запрашивает права администратора и через PowerShell создаёт задачу в планировщике Windows. Она нужна, чтобы запускать ZapretUI из ярлыка с правами, необходимыми для работы с сетевым драйвером. Сам установщик версии 1.0.1 цифровой подписи не имеет. Какой именно фактор повлиял на каждый из двух вердиктов, в отчёте не указано.
+
+### Проверьте сами
+
+- [Отчёт VirusTotal для ZapretUI 1.0.1](https://www.virustotal.com/gui/file/bf70c775e3125c70d3649b96f008cf06ba428e0a1a2ca1bd68981e3cb88cc17e)
+- [Репозиторий WinDivert](https://github.com/basil00/WinDivert)
+- [Исходный код zapret2](https://github.com/bol-van/zapret2)
+
+Я понимаю, почему вы хотите проверить программу, прежде чем дать ей права администратора. Ниже покажу, как сверить скачанный файл с тем, который я отправил на VirusTotal.
 
 <details>
 <summary>Как узнать, что я скачал именно проверенный файл?</summary>
@@ -76,7 +88,7 @@ Get-FileHash .\ZapretUI-Setup.exe -Algorithm SHA256
 BF70C775E3125C70D3649B96F008CF06BA428E0A1A2CA1BD68981E3CB88CC17E
 ```
 
-Совпадение означает, что проверяли именно этот файл. Само по себе оно не гарантирует безопасность. Установщик 1.0.1 не подписан цифровой подписью Windows. Для других версий сверяйте хеш на странице соответствующего релиза.
+Совпадение означает, что проверяли именно этот файл. Само по себе оно не гарантирует безопасность. Для других версий сверяйте хеш на странице соответствующего релиза.
 
 </details>
 
