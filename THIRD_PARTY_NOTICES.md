@@ -1,6 +1,6 @@
 # ZapretUI · Сторонние компоненты
 
-[MIT](LICENSE) распространяется на собственный код ZapretUI от ZELECOMPANY LTD. Сторонние компоненты, их названия, значки и товарные знаки сохраняют свои условия использования. Авторские уведомления и тексты лицензий собраны в [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). Названия разделов ниже соответствуют разделам этого файла.
+[MIT](LICENSE) распространяется на собственный код ZapretUI от 1wyler1 Сторонние компоненты, их названия, значки и товарные знаки сохраняют свои условия использования. Авторские уведомления и тексты лицензий собраны в [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). Названия разделов ниже соответствуют разделам этого файла.
 
 ## Движок и правила
 
@@ -26,7 +26,7 @@
 
 ## English · Third-party notices
 
-The [MIT license](LICENSE) covers original ZapretUI code by ZELECOMPANY LTD. Third-party components retain their own terms. See [full notices and license texts](THIRD_PARTY_LICENSES.txt). Names and trademarks belong to their owners.
+The [MIT license](LICENSE) covers original ZapretUI code by 1wyler1 Third-party components retain their own terms. See [full notices and license texts](THIRD_PARTY_LICENSES.txt). Names and trademarks belong to their owners.
 
 - **Zapret2** by bol-van, MIT. Based on [1.0.7](https://github.com/bol-van/zapret2/tree/038c97e5819df10f8e8c22a2f1fffe57f2f7379b). ZapretUI uses Lua scripts and a modified winws2 with changes to list checks, diagnostics and connection handling.
 - **Flowseal** by Flowseal and bol-van, MIT. [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) informed strategy and list configuration. The original Flowseal notice describes its own distribution.
