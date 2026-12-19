@@ -1,0 +1,1816 @@
+<Window x:Class="ZapretUI.MainWindow"
+        xmlns:ui="clr-namespace:ZapretUI"
+        xmlns:ai="clr-namespace:ZapretUI.Services"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ZapretUI — 1wyler1"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Width="980"
+        Height="660"
+        MinWidth="900"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        Background="{DynamicResource ThemeBase}"
+        Foreground="#F4F6F8"
+        FontFamily="Bahnschrift, Segoe UI"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="56"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      ResizeBorderThickness="5"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- Shared vector mask with the original 1680 x 1248 logo artboard. -->
+        <DrawingBrush x:Key="BrandMask" ViewboxUnits="Absolute" Viewbox="0,0,1680,1248" Stretch="Uniform">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing Brush="White" Geometry="M30,324 L1560,18 711,851 1650,792 30,1230 941,301 Z"/>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+        <!-- Shadows are drawn behind controls so glyphs stay on the normal text layer. -->
+        <Style x:Key="PanelShadow" TargetType="Rectangle">
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="RadiusX" Value="9"/><Setter Property="RadiusY" Value="9"/><Setter Property="Fill" Value="#020405"/>
+            <Setter Property="Effect">
+                <Setter.Value><DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="4" Direction="270" Opacity=".78"/></Setter.Value>
+            </Setter>
+        </Style>
+        <DropShadowEffect x:Key="ButtonShadow" Color="#000000" BlurRadius="8" Direction="270" ShadowDepth="3" Opacity=".68"/>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- Минималистичный скроллбар -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="6"/>
+            <Setter Property="MinWidth" Value="6"/>
+            <Setter Property="Background" Value="{DynamicResource ThemeBase}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="{TemplateBinding Background}">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbBar" Background="#252B32"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbBar" Property="Background" Value="#3D4650"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Кнопки окна (—, ×) -->
+        <Style x:Key="WindowChromeButton" TargetType="Button">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#8B96A3"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#161A1F"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="WindowCloseButton" TargetType="Button" BasedOn="{StaticResource WindowChromeButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#DC2626"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+
+        <Style x:Key="Surface" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8"/><Setter Property="Background" Value="{DynamicResource ThemePanel}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeEdge}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style x:Key="Action" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#DBE4EA"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Background" Value="{DynamicResource ThemeRaised}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeEdge}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid RenderTransformOrigin=".5,.5"><Grid.RenderTransform><ScaleTransform x:Name="Press"/></Grid.RenderTransform>
+                            <Rectangle x:Name="Shade" RadiusX="7" RadiusY="7" Fill="{TemplateBinding Background}" Effect="{StaticResource ButtonShadow}" IsHitTestVisible="False"/>
+                            <Border CornerRadius="7" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
+                                <Grid>
+                                    <Border x:Name="Glow" CornerRadius="7"/>
+                                    <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Shade" Property="Visibility" Value="Hidden"/>
+                            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleX" To=".975" Duration="0:0:0.07"/><DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleY" To=".96" Duration="0:0:0.07"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                            <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.15"/><DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Background" Value="#12FFFFFF"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glow" Property="Background" Value="#22000000"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.64"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeBase}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style x:Key="Menu" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+        </Style>
+        <Geometry x:Key="AiIcon">M8,3 Q8,10 1,11 Q8,12 8,19 Q9,12 16,11 Q9,10 8,3 Z M16,1 V7 M13,4 H19</Geometry>
+        <Geometry x:Key="TelegramIcon">M1,9 L19,2 16,18 9,13 14,7 6,12Z M9,13 L8,17 11,15</Geometry>
+        <Style x:Key="Choice" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle">
+                <Setter.Value>
+                    <Style TargetType="Control">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Control">
+                                    <Border Width="26" Height="2" CornerRadius="1" Background="{DynamicResource ThemeAccent}"
+                                            VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#9BABBB"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="ChoiceBox" Background="Transparent" CornerRadius="6" Padding="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ChoiceBox" Property="Background" Value="{DynamicResource ThemeRaised}"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="ChoiceBox" Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ThemeHighlight}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Nav" TargetType="Button">
+            <Setter Property="Foreground" Value="#9AAEB4"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="MinHeight" Value="40"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Light" Background="#11FFFFFF" Opacity="0" CornerRadius="7"/>
+                            <Border x:Name="Tint" CornerRadius="7" Background="{TemplateBinding BorderBrush}" Opacity=".11"/>
+                            <Border Background="{TemplateBinding BorderBrush}" Width="3" Height="21" CornerRadius="1" HorizontalAlignment="Left"/>
+                            <ContentPresenter VerticalAlignment="Center" Margin="15,8,2,8"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.19"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Light" Property="Background" Value="#20FFFFFF"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".55"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Glass" TargetType="Border" BasedOn="{StaticResource Surface}">
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeLine}"/>
+            <Setter Property="Background">
+                <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="{DynamicResource GlassTop}" Offset="0"/>
+                        <GradientStop Color="{DynamicResource GlassBottom}" Offset="1"/>
+                    </LinearGradientBrush>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SideLabel" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="Foreground" Value="#74898F"/>
+            <Setter Property="Margin" Value="16,9,0,7"/>
+        </Style>
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="19"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle">
+                <Setter.Value>
+                    <Style TargetType="Control">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Control">
+                                    <Border Margin="-3" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource ThemeHighlight}" IsHitTestVisible="False"/>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Rail" CornerRadius="9.5" Background="#34404C">
+                            <Ellipse x:Name="Dot" Fill="#D0DAE3" Width="13" Height="13" Margin="3,0" HorizontalAlignment="Left">
+                                <Ellipse.RenderTransform><TranslateTransform x:Name="Slide"/></Ellipse.RenderTransform>
+                            </Ellipse>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Rail" Property="Background" Value="{DynamicResource ThemeAccent}"/>
+                                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource ThemeBase}"/>
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Slide" Storyboard.TargetProperty="X" To="15" Duration="0:0:0.14" DecelerationRatio=".7"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Slide" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.14" DecelerationRatio=".7"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Editor" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#D6E0E9"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource ThemeAccent}"/>
+            <Setter Property="SelectionBrush" Value="{DynamicResource ThemeFocus}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="TextBlock.LineHeight" Value="21"/>
+        </Style>
+        <Style x:Key="StrategyRow" TargetType="ListBoxItem">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <ControlTemplate.Resources>
+                            <Storyboard x:Key="RowPulse" FillBehavior="Stop">
+                                <DoubleAnimation Storyboard.TargetName="Sweep" Storyboard.TargetProperty="Opacity"
+                                                 From="1" To="1" Duration="0:0:0.89"/>
+                                <PointAnimation Storyboard.TargetName="Sweep" Storyboard.TargetProperty="(Shape.Fill).(LinearGradientBrush.StartPoint)"
+                                                From="-0.55,0" To="0.7,0" Duration="0:0:0.89"/>
+                                <PointAnimation Storyboard.TargetName="Sweep" Storyboard.TargetProperty="(Shape.Fill).(LinearGradientBrush.EndPoint)"
+                                                From="0.45,0" To="1.7,0" Duration="0:0:0.89"/>
+                            </Storyboard>
+                        </ControlTemplate.Resources>
+                        <Border x:Name="Row" BorderBrush="Transparent" BorderThickness="3,1,1,1" Background="Transparent" Margin="0,1,4,1" MinHeight="46">
+                            <Grid ClipToBounds="True">
+                                <Rectangle x:Name="Sweep" IsHitTestVisible="False" Opacity="0"/>
+                                <ContentPresenter Margin="12,4" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource ThemeRaised}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                <Setter TargetName="Row" Property="BorderBrush">
+                                    <Setter.Value><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="{DynamicResource AccentColor}"/><GradientStop Offset=".12" Color="{DynamicResource LineColor}"/><GradientStop Offset="1" Color="{DynamicResource TintColor}"/>
+                                    </LinearGradientBrush></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding BadgeText}" Value="{ui:Loc 'Проверка…'}">
+                                <Setter TargetName="Row" Property="Background" Value="#322416"/>
+                                <Setter TargetName="Row" Property="BorderBrush" Value="#D98D24"/>
+                                <Setter TargetName="Sweep" Property="Fill">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFAB38" Offset=".31"/>
+                                            <GradientStop Color="#42FFC45B" Offset=".49"/>
+                                            <GradientStop Color="#00FFAB38" Offset=".52"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard Storyboard="{StaticResource RowPulse}"/>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                <Setter TargetName="Sweep" Property="Fill">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="{DynamicResource AccentFade}" Offset=".31"/>
+                                            <GradientStop Color="{DynamicResource AccentSheen}" Offset=".49"/>
+                                            <GradientStop Color="{DynamicResource AccentFade}" Offset=".52"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ThemeFocus}"/>
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard Storyboard="{StaticResource RowPulse}"/>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border x:Name="RootBorder" Background="{DynamicResource ThemeBase}" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="1" TextElement.FontFamily="Segoe UI" TextOptions.TextFormattingMode="Ideal">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="56"/>
+                <RowDefinition/>
+                <RowDefinition Height="34"/>
+            </Grid.RowDefinitions>
+            <Border Background="{DynamicResource ThemeSidebar}" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                <DockPanel>
+                    <Border Background="{DynamicResource ThemeSidebar}" Width="216" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,1,0">
+                        <StackPanel Orientation="Horizontal" Width="202" VerticalAlignment="Center">
+                                    <Rectangle Width="23" Height="17" Margin="18,3,0,0" Fill="{DynamicResource BrandMark}" OpacityMask="{StaticResource BrandMask}"/>
+                                    <TextBlock FontWeight="Bold" FontSize="23" AutomationProperties.Name="ZapretUI" Text="apretUI"/>
+                                    <Border Padding="7,2" Margin="9,2,0,0" Background="{DynamicResource ThemeTint}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="BrandVersion" Foreground="{DynamicResource ThemeHighlight}" FontWeight="SemiBold" FontSize="12"/>
+                                    </Border>
+                                </StackPanel>
+                    </Border>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="MinimizeWindow" Content="—" ToolTip="{ui:Loc 'Свернуть в трей'}" Style="{StaticResource WindowChromeButton}" Click="MinimizeButton_Click"/>
+                        <Button Content="×" ToolTip="{ui:Loc 'Закрыть ZapretUI'}" Style="{StaticResource WindowCloseButton}" Click="CloseButton_Click"/>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,15,0" VerticalAlignment="Center">
+                        <Button x:Name="ReleaseBadge" Visibility="Collapsed" Click="OpenRelease_Click" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Action}" Foreground="{DynamicResource ThemeHighlight}" Background="{DynamicResource ThemeTint}" Padding="9,5" FontSize="12" Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center"
+                                      Stroke="{Binding Foreground, ElementName=ReleaseBadge}" StrokeThickness="1.55"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M8,1.5 V10 M4.5,6.6 L8,10.1 11.5,6.6 M2,10.5 V12 A2,2 0 0 0 4,14 H12 A2,2 0 0 0 14,12 V10.5"/>
+                                <TextBlock x:Name="ReleaseVersionText" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="QuickPower" ToolTip="{ui:Loc 'Управление стратегией ZapretUI'}" Style="{StaticResource Menu}" Padding="11,6" WindowChrome.IsHitTestVisibleInChrome="True" Click="QuickPower_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="6" Height="6" Fill="{Binding Foreground,ElementName=HeroTagText}" Margin="0,1,8,0"/>
+                                <TextBlock Text="{Binding Text,ElementName=HeroStatusText, StringFormat=ZapretUI  ·  {0}}" Foreground="{Binding Foreground,ElementName=HeroTagText}" FontSize="12"/>
+                                <TextBlock Text="  ·  " Foreground="#587178"/>
+                                <TextBlock Text="{Binding Text,ElementName=PowerLabel}" FontSize="12"/>
+                            </StackPanel>
+                        </Button>
+                        <Border Width="1" Height="18" Background="#26353A" Margin="10,0,0,0" Visibility="{Binding Visibility,ElementName=QuickPower}"/>
+                    </StackPanel>
+                    <TextBlock x:Name="PageTitle" Text="{ui:Loc 'Главная'}" Margin="25,0,0,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+                </DockPanel>
+            </Border>
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="216"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Border BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,1,0" Background="{DynamicResource ThemeSidebar}" Padding="12,10,12,12">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <Border Height="1" Background="{DynamicResource ThemeEdge}" Margin="10,0,10,10"/>
+                            <Button x:Name="TabSettingsButton" Style="{StaticResource Nav}" Click="TabSettingsButton_Click" AutomationProperties.Name="{ui:Loc 'Настройки'}" >
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="M1,6 H5 M10,6 H19 M1,14 H10 M15,14 H19 M10,6 A2.5,2.5 0 1 1 5,6 A2.5,2.5 0 1 1 10,6 M15,14 A2.5,2.5 0 1 1 10,14 A2.5,2.5 0 1 1 15,14" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Loc 'Настройки'}"/>
+
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+                            <Button x:Name="GuideButton" Style="{StaticResource Nav}" Click="GuideButton_Click" AutomationProperties.Name="{ui:Loc 'Инструкция'}" ToolTip="{ui:Loc 'Открыть инструкцию  ·  F1'}">
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="M10,5 Q6,2 1.5,3 V16 Q6,15 10,18 Q14,15 18.5,16 V3 Q14,2 10,5 V18" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Loc 'Инструкция'}"/>
+
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="{ui:Loc 'МЕНЮ'}" Style="{StaticResource SideLabel}"/>
+                            <Button x:Name="TabHomeButton" Style="{StaticResource Nav}" Click="TabHomeButton_Click" AutomationProperties.Name="{ui:Loc 'Главная'}" >
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="M2,9 L10,2 18,9 V18 H12.5 V12 H7.5 V18 H2Z" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Loc 'Главная'}"/>
+
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+            <Button x:Name="TabStrategiesButton" Style="{StaticResource Nav}" Click="TabStrategiesButton_Click" AutomationProperties.Name="{ui:Loc 'Стратегии'}" >
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="M1,10 H5 L8,3 12,17 15,10 H19" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Loc 'Стратегии'}"/>
+
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+            <Button x:Name="TabDomainsButton" Style="{StaticResource Nav}" Click="TabDomainsButton_Click" AutomationProperties.Name="{ui:Loc 'Домены'}" >
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="M18.5,10 A8.5,8.5 0 1 1 1.5,10 A8.5,8.5 0 1 1 18.5,10 M1.5,10 H18.5 M10,1.5 C5,5 5,15 10,18.5 C15,15 15,5 10,1.5" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Loc 'Домены'}"/>
+
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+            <Button x:Name="TabStats" Style="{StaticResource Nav}" Click="TabStats_Click" AutomationProperties.Name="{ui:Loc 'Статистика'}" >
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="M2,2 V18 H19 M6,14 V10 M11,14 V4 M16,14 V7" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Loc 'Статистика'}"/>
+
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+            <Button x:Name="TabLogButton" Style="{StaticResource Nav}" Click="TabLogButton_Click" AutomationProperties.Name="{ui:Loc 'Журнал'}" >
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="M2,3 H18 V17 H2Z M5,7 L8,10 5,13 M11,13 H15" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Loc 'Журнал'}"/>
+
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+                            <Border Height="1" Background="{DynamicResource ThemeEdge}" Margin="10,10,10,4"/>
+                            <TextBlock Text="{ui:Loc 'СЕРВИСЫ'}" Style="{StaticResource SideLabel}"/>
+                            <Button x:Name="GeminiButton" Style="{StaticResource Nav}" Click="GeminiButton_Click" AutomationProperties.Name="AI Services" >
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource AiIcon}" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="AI Services"/>
+                        <TextBlock x:Name="GeminiState" Text="{ui:Loc 'VPN для нейросетей'}" FontSize="11" Foreground="#81949C" FontWeight="Normal"/>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+                            <Button x:Name="ConnectTelegramButton" Style="{StaticResource Nav}" Click="ConnectTelegramButton_Click" AutomationProperties.Name="Telegram" ToolTip="{ui:Loc 'Подключить прокси в Telegram Desktop'}">
+                <Button.ContextMenu>
+                    <ContextMenu Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="1" Padding="3" HasDropShadow="False"
+                                 Foreground="#E5F0F2" FontFamily="Segoe UI" FontSize="13" SnapsToDevicePixels="True">
+                        <ContextMenu.Template>
+                            <ControlTemplate TargetType="ContextMenu">
+                                <Border CornerRadius="18" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                                    <ItemsPresenter/>
+                                </Border>
+                            </ControlTemplate>
+                        </ContextMenu.Template>
+                        <MenuItem Header="{ui:Loc 'Отключить мост Telegram'}" Click="StopTelegram_Click">
+                            <MenuItem.Template>
+                                <ControlTemplate TargetType="MenuItem">
+                                    <Border x:Name="Item" Padding="15,9" CornerRadius="15" Background="Transparent" Cursor="Hand">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center"
+                                                  Data="M8,1 V7 M4.5,3.8 A6,6 0 1 0 11.5,3.8" Stroke="#FF998D"
+                                                  StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" TextElement.Foreground="#E5F0F2"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="Item" Property="Background" Value="#30282C"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </MenuItem.Template>
+                        </MenuItem>
+                    </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource TelegramIcon}" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                    <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Telegram"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TelegramAddress" FontSize="11" Foreground="#81949C" FontWeight="Normal"/>
+                            <TextBlock x:Name="TelegramRightClickHint" Text="{ui:Loc '[ПКМ]'}" FontSize="10" FontWeight="Normal"
+                                       Foreground="#93A7AE" VerticalAlignment="Center" Margin="6,1,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Grid Grid.Column="1" ClipToBounds="True">
+                    <Grid.Background>
+                        <RadialGradientBrush Center=".5,.28" GradientOrigin=".5,.28" RadiusX=".78" RadiusY=".83">
+                            <GradientStop Color="{DynamicResource GlowColor}" Offset="0"/>
+                            <GradientStop Color="{DynamicResource MidColor}" Offset=".55"/>
+                            <GradientStop Color="{DynamicResource BaseColor}" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Grid.Background>
+                    <Grid x:Name="WorkArea">
+                        <Grid.RenderTransform><TranslateTransform x:Name="PageOffset"/></Grid.RenderTransform>
+                        <Grid x:Name="HomePanel">
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border x:Name="HeroPanel" Background="Transparent">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="1.1*"/><RowDefinition Height="1.88*"/><RowDefinition Height=".92*"/></Grid.RowDefinitions>
+                        <Border Grid.RowSpan="3" Opacity=".19" IsHitTestVisible="False">
+                            <Border.Background>
+                                <DrawingBrush TileMode="Tile" Viewbox="0,0,22,22" ViewboxUnits="Absolute" Viewport="0,0,22,22" ViewportUnits="Absolute">
+                                    <DrawingBrush.Drawing>
+                                        <GeometryDrawing Brush="#789B99"><GeometryDrawing.Geometry><EllipseGeometry Center="11,11" RadiusX=".75" RadiusY=".75"/></GeometryDrawing.Geometry></GeometryDrawing>
+                                    </DrawingBrush.Drawing>
+                                </DrawingBrush>
+                            </Border.Background>
+                            <Border.OpacityMask><RadialGradientBrush RadiusX=".7" RadiusY=".48"><GradientStop Color="White" Offset=".1"/><GradientStop Color="Transparent" Offset="1"/></RadialGradientBrush></Border.OpacityMask>
+                        </Border>
+                        <ui:ConnectionWave x:Name="SignalWave" Grid.Row="1" Margin="0,-12,0,-12">
+                            <ui:ConnectionWave.OpacityMask>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Offset="0" Color="#40FFFFFF"/>
+                                    <GradientStop Offset=".14" Color="White"/>
+                                    <GradientStop Offset=".86" Color="White"/>
+                                    <GradientStop Offset="1" Color="#40FFFFFF"/>
+                                </LinearGradientBrush>
+                            </ui:ConnectionWave.OpacityMask>
+                        </ui:ConnectionWave>
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Ellipse Fill="{Binding Foreground, ElementName=HeroTagText}" Width="6" Height="6" Margin="0,1,8,0"/>
+                                <TextBlock x:Name="HeroTagText" FontSize="11" FontWeight="SemiBold" Foreground="#83A9AE" Text="WINWS2"/>
+                            </StackPanel>
+                            <TextBlock x:Name="HeroStatusText" FontSize="39" FontWeight="SemiBold" Text="{ui:Loc 'Отключено'}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
+                            <TextBlock x:Name="HeroTelemetryText" FontSize="14" Foreground="#9DAFB8" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <Grid Grid.Row="2" Width="224" Height="48" VerticalAlignment="Top">
+                            <Border CornerRadius="10" Background="{Binding Background, ElementName=ToggleButton}" Opacity=".44">
+                                <Border.Effect><BlurEffect Radius="24"/></Border.Effect>
+                            </Border>
+                            <Button x:Name="ToggleButton" Style="{StaticResource Primary}" FontSize="16" Click="QuickPower_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M9,1 V9 M5,4 A7,7 0 1 0 13,4" Width="18" Height="19" Stroke="{Binding Foreground,ElementName=ToggleButton}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,1,11,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="PowerLabel" Text="{ui:Loc 'Запустить'}"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Grid>
+                </Border>
+                <Grid Grid.Row="1" Margin="24,0,24,22">
+                    <Grid.RowDefinitions><RowDefinition Height="78"/></Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Glass}">
+                        <Button Style="{StaticResource Menu}" Click="TabStrategiesButton_Click" Padding="18,0">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Right" Data="M1,1 L7,7 1,13" Stroke="#A3B9C1" StrokeThickness="1.5" VerticalAlignment="Center"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" CornerRadius="7" Width="41" Height="39" Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SelectedItem.ShortCode, ElementName=StrategyList}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Выбранная стратегия'}" FontSize="12" Foreground="#94AAB1" FontWeight="Normal"/>
+                                    <TextBlock Text="{Binding SelectedItem.DisplayName, ElementName=StrategyList}" TextTrimming="CharacterEllipsis" FontSize="15" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource Glass}">
+                        <Button x:Name="HomeBenchmark" Style="{StaticResource Menu}" Click="BenchmarkButton_Click" Padding="18,0">
+                            <DockPanel>
+                                <Path DockPanel.Dock="Left" Data="M0,11 H6 L10,2 15,21 19,11 25,11" Stroke="{Binding Foreground,ElementName=BenchmarkValueText}" StrokeThickness="1.8" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,15,0"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Проверка стратегий'}" FontSize="15"/>
+                                    <TextBlock Text="{ui:Loc 'Подобрать лучшую'}" FontSize="12" FontWeight="Normal" Foreground="#92AAB3" Margin="0,4,0,0" x:Name="HomeTestHint" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                    </Border>
+                </Grid>
+            </Grid>
+                        <Grid Margin="24,19,24,20">
+            <Rectangle Style="{StaticResource PanelShadow}" Visibility="{Binding Visibility, ElementName=AiNotice}"/>
+                    <Border x:Name="AiNotice" Style="{StaticResource Surface}" Visibility="Collapsed" Padding="28,18">
+                        <StackPanel MaxWidth="488" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M10,0 C11,6 14,9 20,10 C14,11 11,14 10,20 C9,14 6,11 0,10 C6,9 9,6 10,0 Z" Fill="{DynamicResource ThemeAccent}" Margin="0,0,9,0"/>
+                                <TextBlock Text="AI Services" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Text="{ui:Loc 'Как подключить VPN для нейросетей'}" FontSize="23" FontWeight="SemiBold" Margin="0,8,0,4" TextWrapping="Wrap"/>
+                            <DockPanel Margin="0,18,0,0">
+                                <Border CornerRadius="10" Background="{DynamicResource ThemeTint}" Width="34" Height="34" VerticalAlignment="Top" Margin="0,1,14,0">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE8D7;" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="{ui:Loc 'Добавьте свой VPN'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'Нажмите «Добавить», вставьте в поле ключ купленного VPN или ссылку на подписку и нажмите «Импортировать».'}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,4,0,0" Foreground="#B1C0CE"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel Margin="0,18,0,0">
+                                <Border CornerRadius="10" Background="{DynamicResource ThemeTint}" Width="34" Height="34" VerticalAlignment="Top" Margin="0,1,14,0">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE73E;" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="{ui:Loc 'Выберите нейросети'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'Выберите сервер, отметьте нужные сервисы и нажмите «Подключить». Через этот VPN пойдёт только трафик выбранных сервисов.'}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,4,0,0" Foreground="#B1C0CE"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DockPanel Margin="0,18,0,0">
+                                <Border CornerRadius="10" Background="{DynamicResource ThemeTint}" Width="34" Height="34" VerticalAlignment="Top" Margin="0,1,14,0">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE774;" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="{ui:Loc 'Остальной трафик'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'Для остальных сайтов и приложений продолжит действовать запущенная стратегия Zapret. Если она выключена, трафик пойдёт обычным путём.'}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,4,0,0" Foreground="#B1C0CE"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <Button x:Name="AiNoticeOk" Content="{ui:Loc 'ОК'}" Style="{StaticResource Primary}" FontSize="15" Height="42" Margin="0,24,0,0" Click="AiNoticeOk_Click"/>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="AiPanel" Visibility="Collapsed" TextElement.FontFamily="Segoe UI">
+                        <Border.Resources>
+                            <Style x:Key="AiButton" TargetType="Button" BasedOn="{StaticResource Action}">
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/>
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                            <Style x:Key="AiAccent" TargetType="Button" BasedOn="{StaticResource Primary}"/>
+                            <Style x:Key="AiLabel" TargetType="TextBlock">
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="FontSize" Value="13"/>
+                                <Setter Property="Foreground" Value="#ADC1CA"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                            </Style>
+                            <DataTemplate x:Key="ServerInfo">
+                                <Grid Height="44" Margin="10,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="36"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border CornerRadius="10" Background="{DynamicResource ThemeRaised}" Height="32" Width="32" HorizontalAlignment="Left">
+                                        <Grid>
+                                            <Path x:Name="World" Stroke="#A1B3C3" StrokeThickness="1.3" Width="19" Height="19" Stretch="Uniform" Data="M10,1 A9,9 0 1 1 9.99,1 M1,10 H19 M10,1 C4,6 4,14 10,19 C16,14 16,6 10,1" Visibility="Collapsed"/>
+                                            <Image Source="{Binding Flag}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="{Binding Country}"/>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,6,0">
+                                        <TextBlock ai:AiServerView.Caption="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="#F3F7FA" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                        <TextBlock Margin="0,1,0,0" FontSize="11.5" Foreground="#91A3B2" TextTrimming="CharacterEllipsis"><Run Text="{Binding Protocol,Mode=OneWay}" Foreground="{DynamicResource ThemeHighlight}"/><Run Text="   ·   "/><Run Text="{Binding Details,Mode=OneWay}"/></TextBlock>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{ui:Loc 'Время TCP-подключения к серверу. Н/д — соединение не установлено за 3,5 с.'}">
+                                        <Ellipse Height="7" Width="7" Fill="{Binding Signal}" Margin="0,1,7,0"/>
+                                        <TextBlock Text="{Binding Latency}" FontSize="13" Foreground="{Binding Signal}"/>
+                                    </StackPanel>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Flag}" Value="{x:Null}"><Setter TargetName="World" Property="Visibility" Value="Visible"/></DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </Border.Resources>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border Height="82" Margin="0,0,0,12" BorderBrush="{DynamicResource ThemeLine}">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource Surface}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Visibility, ElementName=AiList}" Value="Visible">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="{DynamicResource GlowColor}" Offset=".42"/>
+                                        <GradientStop Color="{DynamicResource PanelColor}" Offset=".72"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <Grid>
+                                    <Grid Margin="235,0,52,0" IsHitTestVisible="False">
+                                        <ui:ConnectionWave x:Name="AiWave"/>
+                                        <Rectangle>
+                                            <Rectangle.Fill>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                    <GradientStop Color="{DynamicResource GlowColor}" Offset="0"/>
+                                                    <GradientStop Color="{DynamicResource AiFadeStart}" Offset=".21"/>
+                                                    <GradientStop Color="{DynamicResource AiFadeEnd}" Offset=".78"/>
+                                                    <GradientStop Color="{DynamicResource PanelColor}" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Rectangle.Fill>
+                                        </Rectangle>
+                                    </Grid>
+                                    <StackPanel Margin="18,0" VerticalAlignment="Center">
+                                        <TextBlock FontSize="21" FontWeight="SemiBold" Foreground="#F3F8FA">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{ui:Loc 'VPN для нейросетей'}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Visibility, ElementName=AiImport}" Value="Visible"><Setter Property="Text" Value="{ui:Loc 'Импорт VPN'}"/></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <StackPanel Orientation="Horizontal" Margin="1,4,0,0">
+                                            <Ellipse Width="7" Height="7" Margin="0,1,7,0" Fill="{Binding Foreground, ElementName=AiState}"/>
+                                            <TextBlock x:Name="AiState" Style="{StaticResource AiLabel}" FontSize="12" Text="{ui:Loc 'Отключено'}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Button HorizontalAlignment="Right" Margin="0,0,14,0" Style="{StaticResource AiButton}" Width="34" Height="34" Padding="0" ToolTip="{ui:Loc 'Назад'}" Click="AiBack_Click">
+                                        <Path Data="M8,2 L2,8 8,14 M2,8 H16" Stroke="#B9C7D2" StrokeThickness="1.5" StrokeLineJoin="Round" Stretch="Uniform" Width="16"/>
+                                    </Button>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Row="1" x:Name="AiHome">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <DockPanel x:Name="AiServerTools" Margin="0,0,0,8">
+                                    <Button x:Name="AddProfile" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Click="ShowImport_Click" FontSize="12" Foreground="{DynamicResource ThemeHighlight}" Padding="12,6" Content="{ui:Loc '＋  Добавить'}"/>
+                                    <Button x:Name="OpenFeeds" Style="{StaticResource AiButton}" Click="ShowServers_Click" DockPanel.Dock="Right" Margin="0,0,6,0" Padding="12,6" FontSize="12" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="ServerHeading" TextTrimming="CharacterEllipsis" Style="{StaticResource AiLabel}" Text="{ui:Loc 'VPN-сервер'}"/>
+                                </DockPanel>
+                                <Button Grid.Row="1" x:Name="ServerRow" MinHeight="70" Style="{StaticResource AiButton}" HorizontalContentAlignment="Stretch" Padding="0,5" Click="ShowServers_Click" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeLine}" Opacity="1">
+                                    <DockPanel>
+                                        <Path DockPanel.Dock="Right" Data="M0,0 L5,5 10,0" Stroke="{DynamicResource ThemeNote}" StrokeThickness="1.5" VerticalAlignment="Center" Margin="6,0,16,0"/>
+                                        <Grid>
+                                            <ContentControl x:Name="CurrentServer" Visibility="Collapsed" ContentTemplate="{StaticResource ServerInfo}" HorizontalContentAlignment="Stretch"/>
+                                            <TextBlock x:Name="NoServer" Text="{ui:Loc '＋   Добавить первый сервер'}" Margin="16,0" Foreground="{DynamicResource ThemeHighlight}" FontSize="14" VerticalAlignment="Center" Height="28"/>
+                                        </Grid>
+                                    </DockPanel>
+                                </Button>
+                                <Grid Grid.Row="2" Margin="0,13,0,0">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                                    <DockPanel Margin="0,0,0,5">
+                                        <TextBlock x:Name="SiteCount" DockPanel.Dock="Right" Style="{StaticResource AiLabel}" Foreground="{DynamicResource ThemeHighlight}"/>
+                                        <TextBlock Text="{ui:Loc 'Сервисы через VPN'}" FontSize="15" Foreground="#E4EDF2" Style="{StaticResource AiLabel}"/>
+                                    </DockPanel>
+                                    <UniformGrid Grid.Row="1" x:Name="SitesGrid" Columns="2" Margin="-4,0" MaxHeight="212" VerticalAlignment="Stretch">
+                                        <UniformGrid.Resources>
+                                            <Style TargetType="CheckBox">
+                                                <Setter Property="Cursor" Value="Hand"/>
+                                                <Setter Property="Margin" Value="4"/>
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="CheckBox">
+                                                            <Border x:Name="Tile" CornerRadius="9" BorderThickness="1" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeEdge}" Padding="16,0">
+                                                                <DockPanel VerticalAlignment="Center">
+                                                                    <Image DockPanel.Dock="Left" Source="{Binding Path=DataContext, RelativeSource={RelativeSource TemplatedParent}}" Width="27" Height="27" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                                    <Border DockPanel.Dock="Right" x:Name="Switch" CornerRadius="11" Background="#344650" Width="38" Height="21">
+                                                                        <Ellipse x:Name="Knob" Fill="#C1D1D8" Width="15" Height="15" HorizontalAlignment="Left" Margin="3,0">
+                                                                    <Ellipse.RenderTransform><TranslateTransform/></Ellipse.RenderTransform>
+                                                                </Ellipse>
+                                                                    </Border>
+                                                                    <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#E3EAF0" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                                                </DockPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsChecked" Value="True">
+                                                                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ThemeFocus}"/>
+                                                                    <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                                                    <Setter TargetName="Switch" Property="Background" Value="{DynamicResource ThemeAccent}"/>
+                                                                    <Setter TargetName="Knob" Property="RenderTransform"><Setter.Value><TranslateTransform X="17"/></Setter.Value></Setter>
+                                                                    <Setter TargetName="Knob" Property="Fill" Value="White"/>
+                                                                </Trigger>
+                                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/></Trigger>
+                                                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="White"/></Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </UniformGrid.Resources>
+                                    </UniformGrid>
+                                </Grid>
+                                <TextBlock Grid.Row="3" Margin="2,6,0,11" Foreground="#94A6B6" TextWrapping="Wrap" FontSize="12" LineHeight="17" Text="{ui:Loc 'В Firefox включите системный прокси. Для ChatGPT и Codex приложение временно меняет файл hosts Windows для всех программ.'}"/>
+                                <DockPanel x:Name="AiActions" Grid.Row="4" Height="42">
+                                    <Button x:Name="TestAi" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Margin="9,0,0,0" MinWidth="150" Click="TestAi_Click" Content="{ui:Loc 'Проверить'}" IsEnabled="False" ToolTip="{ui:Loc 'Проверить сайты после подключения'}"/>
+                                    <Button x:Name="AiConnect" Style="{StaticResource AiButton}" FontSize="14" Click="AiConnect_Click" Content="{ui:Loc 'Подключить'}"/>
+                                </DockPanel>
+                            </Grid>
+                            <Grid x:Name="AiList" Grid.Row="1" Visibility="Collapsed">
+                                <Grid.Resources>
+                                    <!-- Keep the page visible behind both lists while a refresh disables input. -->
+                                    <Style TargetType="ListBox">
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="BorderThickness" Value="0"/>
+                                        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+                                        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+                                        <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBox">
+                                                    <ScrollViewer Focusable="False" Background="{TemplateBinding Background}"
+                                                                  CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+                                                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                                                  VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                                                        <ItemsPresenter/>
+                                                    </ScrollViewer>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </Grid.Resources>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                                <DockPanel Height="36" Margin="0,0,0,14">
+                                    <Button x:Name="RefreshPing" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Content="{ui:Loc '↻  Измерить задержку'}" Click="Ping_Click" ToolTip="{ui:Loc 'Измерить задержку серверов в выбранной группе'}"/>
+                                    <Button x:Name="AddListProfile" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Margin="0,0,8,0" Click="ShowImport_Click" Content="{ui:Loc '＋  Добавить'}"/>
+                                    <Button DockPanel.Dock="Left" Style="{StaticResource AiButton}" Width="36" Padding="0" Margin="0,0,12,0" ToolTip="{ui:Loc 'Назад'}" AutomationProperties.Name="{ui:Loc 'Назад'}" Click="AiBack_Click">
+                                        <Path Data="M8,2 L2,8 8,14 M2,8 H16" Stroke="#B9C7D2" StrokeThickness="1.5" StrokeLineJoin="Round" Stretch="Uniform" Width="16"/>
+                                    </Button>
+                                    <TextBlock Text="{ui:Loc 'Серверы и подписки'}" FontWeight="SemiBold" FontSize="20" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Border Width="198" Margin="0,0,14,0" Style="{StaticResource Glass}" Padding="9,10"
+                                            Visibility="{Binding Visibility, ElementName=FeedPicker}">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Top" Text="{ui:Loc 'Подписки'}" FontSize="14" FontWeight="SemiBold" Margin="6,1,0,9"/>
+                                            <Border x:Name="FeedPanel" DockPanel.Dock="Bottom" Visibility="Collapsed" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,1,0,0" Margin="2,8,2,0" Padding="0,10,0,0">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="FeedTitle" HorizontalAlignment="Center" Foreground="#A1B4C0" FontSize="11.5" Margin="0,0,0,9"/>
+                                                    <Button x:Name="SyncFeed" Style="{StaticResource AiButton}" Content="{ui:Loc '↻  Обновить'}" Padding="8,7" Click="SyncFeed_Click" ToolTip="{ui:Loc 'Обновить серверы этой подписки'}"/>
+                                                    <Button x:Name="RemoveFeed" Style="{StaticResource AiButton}" Content="{ui:Loc 'Удалить подписку'}" Foreground="#FF99A5" Padding="8,7" Margin="0,7,0,0" FontSize="12" Click="RemoveFeed_Click" ToolTip="{ui:Loc 'Удалить подписку и все её серверы'}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ListBox x:Name="FeedPicker" SelectionChanged="FeedChanged" AutomationProperties.Name="{ui:Loc 'Подписки и отдельные ключи'}"
+                                                     ScrollViewer.CanContentScroll="False">
+                                                <ListBox.ItemContainerStyle>
+                                                    <Style TargetType="ListBoxItem">
+                                                        <Setter Property="Cursor" Value="Hand"/>
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="ListBoxItem">
+                                                                    <Border x:Name="Card" CornerRadius="8" Margin="0,0,3,7" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="1" Padding="8,9" ToolTip="{Binding Title}">
+                                                                        <DockPanel>
+                                                                            <Border DockPanel.Dock="Right" VerticalAlignment="Center" CornerRadius="8" Background="{DynamicResource ThemeRaised}" Padding="7,2" Margin="6,0,0,0">
+                                                                                <TextBlock Text="{Binding Count}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ThemeNote}"/>
+                                                                            </Border>
+                                                                            <StackPanel>
+                                                                                <TextBlock x:Name="Kind" Text="{Binding Caption}" FontSize="11" Foreground="#92A6B8"/>
+                                                                                <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="#EEF4F8" TextTrimming="CharacterEllipsis"/>
+                                                                            </StackPanel>
+                                                                        </DockPanel>
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsSelected" Value="True">
+                                                                            <Setter TargetName="Card" Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource ThemeFocus}"/>
+                                                                            <Setter TargetName="Kind" Property="Foreground" Value="{DynamicResource ThemeHighlight}"/>
+                                                                        </Trigger>
+                                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/></Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </ListBox.ItemContainerStyle>
+                                            </ListBox>
+                                        </DockPanel>
+                                    </Border>
+                                    <Grid Grid.Column="1">
+                                        <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition/><RowDefinition Height="36"/></Grid.RowDefinitions>
+                                        <DockPanel>
+                                            <Button x:Name="SortServers" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Padding="10,0" Margin="8,0,0,0"
+                                                    Click="SortServers_Click" ToolTip="{ui:Loc 'Сначала серверы с меньшей задержкой. Нажмите ещё раз для исходного порядка.'}" Content="{ui:Loc '⇅  По задержке'}"/>
+                                            <Border Style="{StaticResource Surface}" Padding="10,0,5,0">
+                                                <DockPanel>
+                                                    <Path DockPanel.Dock="Left" Data="M6,1 A5,5 0 1 1 5.99,1 M9.6,9.6 L14,14" Stroke="#9DB4C2" StrokeThickness="1.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <Button x:Name="ClearSearch" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource Menu}" Padding="6,0" Content="✕" ToolTip="{ui:Loc 'Очистить поиск'}" Click="ClearSearch_Click"/>
+                                                    <Grid>
+                                                        <TextBlock x:Name="SearchHint" Text="{ui:Loc 'Страна, сервер или протокол'}" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="12" Foreground="#95ABB9" TextTrimming="CharacterEllipsis" Margin="2,0"/>
+                                                        <TextBox x:Name="ServerSearch" FontFamily="Segoe UI" Padding="0" MaxLength="120" Style="{StaticResource Editor}" VerticalContentAlignment="Center"
+                                                                 VerticalScrollBarVisibility="Disabled" TextChanged="ServerSearch_Changed" AutomationProperties.Name="{ui:Loc 'Поиск серверов'}"/>
+                                                    </Grid>
+                                                </DockPanel>
+                                            </Border>
+                                        </DockPanel>
+                                        <Grid Grid.Row="1" Margin="0,10,0,10">
+                                            <ListBox x:Name="Servers" VirtualizingPanel.ScrollUnit="Pixel" ItemTemplate="{StaticResource ServerInfo}" SelectionChanged="ServerChanged" TextSearch.TextPath="Title" AutomationProperties.Name="{ui:Loc 'VPN-серверы'}">
+                                                <ListBox.ItemContainerStyle>
+                                                    <Style TargetType="ListBoxItem">
+                                                        <Setter Property="Cursor" Value="Hand"/>
+                                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="ListBoxItem">
+                                                                    <Border x:Name="Row" CornerRadius="8" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="1" Margin="0,0,4,4">
+                                                                        <DockPanel>
+                                                                            <Path x:Name="Selected" DockPanel.Dock="Right" Data="M1,7 L5,11 13,2" Stroke="{DynamicResource ThemeAccent}" StrokeThickness="2" VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0"/>
+                                                                            <ContentPresenter/>
+                                                                        </DockPanel>
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsSelected" Value="True">
+                                                                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ThemeFocus}"/>
+                                                                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                                                            <Setter TargetName="Selected" Property="Opacity" Value="1"/>
+                                                                        </Trigger>
+                                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/></Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </ListBox.ItemContainerStyle>
+                                            </ListBox>
+                                            <TextBlock x:Name="NoMatches" Text="{ui:Loc 'Серверы не найдены'}" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#AFC2CF"/>
+                                        </Grid>
+                                        <DockPanel Grid.Row="2">
+                                            <Button x:Name="ServerDone" DockPanel.Dock="Right" Width="116" Style="{StaticResource AiAccent}" Content="{ui:Loc 'Готово'}" Click="AiHome_Click"/>
+                                            <Button x:Name="ForgetKey" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Foreground="#FF919B" Content="{ui:Loc 'Удалить сервер'}" Click="ForgetKey_Click" Margin="6,0,8,0" Padding="10,0"/>
+                                            <TextBlock x:Name="ServerCount" Style="{StaticResource AiLabel}" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                    </Grid>
+                                </Grid>
+                            </Grid>
+                            <Border Grid.Row="1" Style="{StaticResource Surface}" Padding="24,16" Visibility="{Binding Visibility, ElementName=AiImport}">
+                                <StackPanel x:Name="AiImport" Visibility="Collapsed" VerticalAlignment="Center" MaxWidth="580">
+                                    <TextBlock Text="{ui:Loc 'Добавить сервер или подписку'}" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="White"/>
+                                    <TextBlock Foreground="#A0B2C3" TextWrapping="Wrap" FontSize="13" LineHeight="19" Text="{ui:Loc 'Вставьте прямую HTTPS-ссылку на подписку, отдельный ключ или список ключей VLESS, Trojan и Shadowsocks. Для списка используйте «Из буфера».'}"/>
+                                    <Border CornerRadius="8" BorderBrush="{DynamicResource ThemeLine}" Background="{DynamicResource ThemeBase}" BorderThickness="1" Margin="0,20,0,12" Padding="12,0">
+                                        <Grid Height="48">
+                                            <PasswordBox x:Name="VpnKey" AutomationProperties.Name="{ui:Loc 'Ключ VPN или ссылка на подписку'}" MaxLength="32769" Background="Transparent" Foreground="White" CaretBrush="White" BorderThickness="0" VerticalContentAlignment="Center" PasswordChanged="VpnKey_Changed"/>
+                                            <TextBlock x:Name="KeyHint" Text="https://…   vless://…   trojan://…   ss://…" IsHitTestVisible="False" Foreground="#92AAAC" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                    <UniformGrid x:Name="ImportActions" Columns="2" Height="40">
+                                        <Button x:Name="PasteKey" Style="{StaticResource AiButton}" Content="{ui:Loc 'Из буфера'}" Margin="0,0,5,0" Click="PasteKey_Click"/>
+                                        <Button x:Name="LoadKey" Style="{StaticResource AiAccent}" Content="{ui:Loc 'Импортировать'}" Click="ImportKey_Click"/>
+                                    </UniformGrid>
+                                    <TextBlock Text="{ui:Loc 'Ссылки и ключи хранятся в зашифрованном виде. Если провайдер требует ID устройства, импорт может занять одно место в подписке.'}" TextWrapping="Wrap" Margin="0,14" Foreground="#90A5B4"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="2" Margin="0,10,0,0" Padding="12,8" CornerRadius="8" Background="{DynamicResource ThemePanel}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=AiDetail}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock x:Name="AiDetail" Foreground="#A3B5C4" FontSize="12.5" TextWrapping="Wrap" LineHeight="17" MaxHeight="36" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="{ui:Loc 'Добавьте VPN-сервер, чтобы подключить выбранные сервисы.'}"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+
+                    <Rectangle Style="{StaticResource PanelShadow}" Visibility="{Binding Visibility, ElementName=StrategiesPanel}"/>
+                    <Border x:Name="StrategiesPanel" Style="{StaticResource Glass}" Visibility="Collapsed">
+                        <Grid>
+                            <ui:ConnectionWave x:Name="PanelWave" Backdrop="True" Margin="130,190,0,0"/>
+                            <DockPanel Margin="8,0,4,6">
+                                <DockPanel DockPanel.Dock="Top" Margin="12,12,12,4">
+                                    <Button x:Name="BenchmarkButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="BenchmarkButton_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{ui:Loc 'Проверка стратегий'}" Margin="0,0,12,0"/>
+                                            <TextBlock x:Name="BenchmarkValueText" Text="{ui:Loc 'Старт'}" Foreground="{DynamicResource ThemeHighlight}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock x:Name="StrategyCaption" TextWrapping="Wrap" Margin="0,0,8,0" Text="{ui:Loc 'Выберите стратегию или запустите проверку.'}" Foreground="#B1C6CB" FontSize="13" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            <Grid DockPanel.Dock="Top" Margin="13,14,25,10" TextElement.FontSize="12" TextElement.Foreground="#94A6B6" TextElement.FontWeight="SemiBold">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition/><ColumnDefinition Width="40"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                                <TextBlock Grid.ColumnSpan="2" Text="{ui:Loc 'Стратегия'}"/>
+                                <TextBlock Grid.Column="2" Text="{ui:Loc 'Тест'}" HorizontalAlignment="Right"/>
+                                <TextBlock Grid.Column="3" Text="{ui:Loc 'Ответ HTTPS'}" HorizontalAlignment="Right" ToolTip="{ui:Loc 'Среднее время до получения проверяемых данных. Воспроизведение видео и голосовая связь не проверяются.'}"/>
+                            </Grid>
+                            <Button x:Name="AdaptiveSetup" DockPanel.Dock="Top" Style="{StaticResource Menu}"
+                                    Click="BenchmarkButton_Click" Padding="12,7" Margin="2,0,9,3"
+                                    Background="{DynamicResource ThemeTint}" BorderBrush="{DynamicResource ThemeLine}" BorderThickness="1"
+                                    AutomationProperties.Name="{ui:Loc 'A1 Adaptive. Подобрать и включить персональную стратегию'}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource ThemeDeep}">
+                                        <TextBlock Text="A1" Foreground="{DynamicResource ThemeHighlight}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{ui:Loc 'Adaptive · Для вашей сети'}" FontSize="14" Foreground="{DynamicResource ThemeHighlight}"/>
+                                        <TextBlock Text="{ui:Loc 'Подберёт лучшую стратегию для каждого сервиса'}" FontSize="12" FontWeight="Normal" Foreground="#B1C6CB" TextWrapping="Wrap" Margin="0,2,8,0"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" x:Name="AdaptiveAction" Text="{ui:Loc 'Подобрать и включить  →'}" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Button>
+                            <ListBox x:Name="StrategyList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ItemContainerStyle="{StaticResource StrategyRow}" SelectionChanged="StrategyList_SelectionChanged" VirtualizingPanel.ScrollUnit="Pixel">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ToolTip="{Binding Details}">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition/><ColumnDefinition Width="40"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                                            <Border HorizontalAlignment="Left" VerticalAlignment="Center" Width="36" Height="28">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#1E2730"/>
+                                                        <Setter Property="TextElement.Foreground" Value="#AEC1D2"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource ThemeDeep}"/>
+                                                                <Setter Property="TextElement.Foreground" Value="{DynamicResource ThemeHighlight}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding BadgeText}" Value="{ui:Loc 'Проверка…'}">
+                                                                <Setter Property="Background" Value="#603B12"/>
+                                                                <Setter Property="TextElement.Foreground" Value="#FFBF57"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding ShortCode}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
+                                            </Border>
+                                            <StackPanel x:Name="StrategyBody" Grid.Column="1" VerticalAlignment="Center">
+                                                <StackPanel x:Name="StrategyTitle" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="14" Foreground="#E4EDF4" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding MetaLine}" FontSize="11.5" Margin="12,1,0,0" VerticalAlignment="Center" Visibility="{Binding HasMetaLine, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource ThemeHighlight}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasBadge}" Value="True"><Setter Property="Foreground" Value="{Binding BadgeBrush}"/></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <ItemsControl ItemsSource="{Binding Services}" HorizontalAlignment="Left">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Margin="0,4,4,0" Padding="4,2" Background="#4704080D" BorderThickness="1" BorderBrush="#14D6E4EC" CornerRadius="5"
+                                                                        ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding Hint}">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                <Grid Width="8" Height="8" Margin="0,1,4,0">
+                                                                    <Ellipse x:Name="Passed" Width="6" Height="6" Fill="#40CFA7"/>
+                                                                    <Path x:Name="Failed" Visibility="Collapsed" Stroke="#FF8190" StrokeThickness="1.6"
+                                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,1 L7,7 M7,1 L1,7"/>
+                                                                </Grid>
+                                                                <TextBlock x:Name="Label" Text="{Binding Label}" Foreground="#C2CDD6" FontSize="11.5"/>
+                                                                <TextBlock Text="{Binding Source}" FontSize="11" Foreground="{DynamicResource ThemeHighlight}" FontWeight="SemiBold" VerticalAlignment="Center">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Margin" Value="5,0,0,0"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding Source}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <DataTemplate.Triggers>
+                                                                <DataTrigger Binding="{Binding Unstable}" Value="True">
+                                                                    <Setter TargetName="Passed" Property="Fill" Value="#F6B855"/>
+                                                                    <Setter TargetName="Label" Property="Foreground" Value="#F6B855"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Success}" Value="False">
+                                                                    <Setter TargetName="Passed" Property="Visibility" Value="Collapsed"/>
+                                                                    <Setter TargetName="Failed" Property="Visibility" Value="Visible"/>
+                                                                    <Setter TargetName="Label" Property="Foreground" Value="#FF96A1"/>
+                                                                </DataTrigger>
+                                                            </DataTemplate.Triggers>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBlock Text="{Binding Diagnostic}" FontSize="12" Foreground="{DynamicResource ThemeHighlight}" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Diagnostic}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <TextBlock Text="{Binding TestError}" Foreground="#FFA0AB" FontSize="11.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding TestError}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding TestError}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <TextBlock x:Name="Score" Grid.Column="2" Text="{Binding ScoreText}" Foreground="{Binding ScoreBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            <StackPanel x:Name="ResponseTime" Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding DisplayLatency}" FontSize="13" Foreground="#BAC9D5"/>
+                                                <Border Width="44" Height="4" Margin="10,0,0,0" Background="{DynamicResource ThemeEdge}" Visibility="{Binding HasPingBar, Converter={StaticResource BoolToVis}}">
+                                                    <Border HorizontalAlignment="Left" Width="{Binding PingBarWidth}" Background="{Binding ScoreBrush}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <Button VerticalAlignment="Top" Grid.Column="2" Grid.ColumnSpan="2" HorizontalAlignment="Right"
+                                                    Visibility="{Binding IsPersonal, Converter={StaticResource BoolToVis}}"
+                                                    Style="{StaticResource Action}" Click="BenchmarkButton_Click"
+                                                    Foreground="{DynamicResource ThemeHighlight}" BorderBrush="{DynamicResource ThemeLine}"
+                                                    FontSize="12" Padding="10,4" Content="{ui:Loc 'Подобрать и включить'}"
+                                                    ToolTip="{ui:Loc 'Повторить проверку и включить этот профиль для текущей сети'}"/>
+                                        </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsPersonal}" Value="True">
+                                            <Setter TargetName="StrategyBody" Property="Grid.ColumnSpan" Value="3"/>
+                                            <Setter TargetName="StrategyTitle" Property="Height" Value="26"/>
+                                            <Setter TargetName="Score" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="ResponseTime" Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                    <Grid x:Name="DomainsPanel" Visibility="Collapsed">
+                        <DockPanel>
+                            <DockPanel x:Name="DomainsToolbar" DockPanel.Dock="Top" Margin="0,0,0,18">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource Action}" Content="{ui:Loc 'Папка'}" Click="OpenListsFolderButton_Click"/>
+                                    <Button Style="{StaticResource Primary}" Content="{ui:Loc 'Сохранить'}" Margin="8,0,0,0" Click="SaveDomainsButton_Click"/>
+                                </StackPanel>
+                                <TextBlock Text="{ui:Loc 'Правила доменов'}" FontSize="22" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <Grid Margin="0,0,0,14" DockPanel.Dock="Top">
+                                <Rectangle Style="{StaticResource PanelShadow}"/>
+                                <Border x:Name="DomainEntryBar" Style="{StaticResource Surface}" Padding="8">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Content="{ui:Loc '+  Исключить'}" Margin="8,0,0,0" Click="QuickAddExclude_Click"/>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Foreground="{DynamicResource ThemeHighlight}" Content="{ui:Loc '+  В обход'}" Click="QuickAddInclude_Click"/>
+                                        <Grid>
+                                            <TextBlock x:Name="DomainQuickPlaceholder" Text="{ui:Loc 'Домен или ссылка, например, rutracker.org'}" Margin="10,0" FontSize="14" Foreground="#93A4B5" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                            <TextBox x:Name="DomainQuickInput" Style="{StaticResource Editor}" Padding="8,0" VerticalScrollBarVisibility="Disabled" FontFamily="Segoe UI" FontSize="14"
+                                                     VerticalContentAlignment="Center" TextChanged="DomainQuickInput_TextChanged" KeyDown="DomainQuickInput_KeyDown"/>
+                                        </Grid>
+                                    </DockPanel>
+                                </Border>
+                            </Grid>
+                            <Grid x:Name="DomainLists">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Rectangle Style="{StaticResource PanelShadow}" Grid.Column="0"/>
+                                <Border Grid.Column="0" Style="{StaticResource Surface}">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1" Padding="15,14">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="8" Height="8" Fill="{DynamicResource ThemeAccent}" Margin="0,0,9,0"/>
+                                                <TextBlock Text="{ui:Loc 'Обходить'}" FontWeight="SemiBold" FontSize="15"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBox x:Name="IncludeDomainsBox" Style="{StaticResource Editor}" AcceptsReturn="True" HorizontalScrollBarVisibility="Auto" TextChanged="DomainsBox_TextChanged"/>
+                                    </DockPanel>
+                                </Border>
+                                <Rectangle Style="{StaticResource PanelShadow}" Grid.Column="2"/>
+                                <Border Grid.Column="2" Style="{StaticResource Surface}">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1" Padding="15,14">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="8" Height="8" Fill="#E8B367" Margin="0,0,9,0"/>
+                                                <TextBlock Text="{ui:Loc 'Исключения'}" FontWeight="SemiBold" FontSize="15"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBox x:Name="ExcludeDomainsBox" Style="{StaticResource Editor}" AcceptsReturn="True" HorizontalScrollBarVisibility="Auto" TextChanged="DomainsBox_TextChanged"/>
+                                    </DockPanel>
+                                </Border>
+                            </Grid>
+                        </DockPanel>
+                    </Grid>
+                    <Grid x:Name="StatsPanel" Visibility="Collapsed">
+                        <Grid.Resources>
+                            <Style x:Key="MetricCaption" TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="#9CB0BF"/>
+                                <Setter Property="FontSize" Value="12"/>
+                            </Style>
+                            <Style x:Key="MetricValue" TargetType="TextBlock">
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="FontSize" Value="14"/>
+                                <Setter Property="Margin" Value="0,3,0,0"/>
+                            </Style>
+                        </Grid.Resources>
+                        <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition/><RowDefinition Height="158"/></Grid.RowDefinitions>
+                        <DockPanel>
+                            <Border DockPanel.Dock="Right" Style="{StaticResource Surface}" Padding="3">
+                                <UniformGrid Rows="1" Width="220">
+                                    <RadioButton Style="{StaticResource Choice}" x:Name="Range1" Content="{ui:Loc '1 мин'}" IsChecked="True" Tag="60" Click="StatsRange_Click"/>
+                                    <RadioButton Style="{StaticResource Choice}" x:Name="Range5" Content="{ui:Loc '5 мин'}" Tag="300" Click="StatsRange_Click"/>
+                                    <RadioButton Style="{StaticResource Choice}" x:Name="Range15" Content="{ui:Loc '15 мин'}" Tag="900" Click="StatsRange_Click"/>
+                                </UniformGrid>
+                            </Border>
+                            <Button x:Name="AdapterButton" DockPanel.Dock="Left" Style="{StaticResource Action}" Click="Adapter_Click" Padding="12,0" HorizontalAlignment="Left"
+                                    ToolTip="{ui:Loc 'Весь трафик выбранного адаптера компьютера, включая другие программы.'}" AutomationProperties.Name="{ui:Loc 'Выбор сетевого адаптера'}">
+                                <DockPanel>
+                                    <Path DockPanel.Dock="Left" Data="M0,1 H17 V12 H0 Z M5,16 H12 M8.5,12 V16" Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.5" StrokeLineJoin="Round" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                    <Path DockPanel.Dock="Right" Data="M0,1 L4,5 8,1" Stroke="#9FB6C2" StrokeThickness="1.4" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="AdapterLabel" Text="{ui:Loc 'Сетевой адаптер'}" MaxWidth="175" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Button>
+                            <Popup x:Name="AdapterPopup" PlacementTarget="{Binding ElementName=AdapterButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="5">
+                                <Border Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeLine}" BorderThickness="1" Padding="5" CornerRadius="9">
+                                    <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="AdapterOptions"/></ScrollViewer>
+                                </Border>
+                            </Popup>
+                            <TextBlock x:Name="StatsCoverage" Margin="12,0,6,0" Style="{StaticResource MetricCaption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <Border x:Name="SpeedCard" Grid.Row="1" Style="{StaticResource Glass}" Margin="0,12" Padding="17,12">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <UniformGrid Columns="2">
+                                    <StackPanel Margin="0,0,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{ui:Loc '↓  Приём'}" Foreground="{DynamicResource ThemeHighlight}" FontSize="14" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{ui:Loc 'Мбит/с'}" Margin="9,2,0,0" Style="{StaticResource MetricCaption}"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="DownNow" Text="—" FontSize="27" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="14,0,0,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="UploadLabel" Text="{ui:Loc '↑  Отдача'}" Foreground="#86B4FF" FontSize="14" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{ui:Loc 'Мбит/с'}" Margin="9,2,0,0" Style="{StaticResource MetricCaption}"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="UpNow" Text="—" FontSize="27" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <ui:TrafficPlot x:Name="TrafficChart" Grid.Row="1" Margin="0,4,0,10"/>
+                                <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeEdge}" Padding="0,9,0,0">
+                                    <UniformGrid Columns="2">
+                                        <UniformGrid Columns="3" Margin="0,0,14,0">
+                                            <StackPanel><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Средняя'}"/><TextBlock Style="{StaticResource MetricValue}" x:Name="DownAverage"/></StackPanel>
+                                            <StackPanel><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Пик'}"/><TextBlock Style="{StaticResource MetricValue}" x:Name="DownPeak"/></StackPanel>
+                                            <StackPanel><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Объём'}"/><TextBlock Style="{StaticResource MetricValue}" x:Name="DownVolume"/></StackPanel>
+                                        </UniformGrid>
+                                        <UniformGrid Columns="3" Margin="14,0,0,0">
+                                            <StackPanel><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Средняя'}"/><TextBlock Style="{StaticResource MetricValue}" x:Name="UpAverage"/></StackPanel>
+                                            <StackPanel><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Пик'}"/><TextBlock Style="{StaticResource MetricValue}" x:Name="UpPeak"/></StackPanel>
+                                            <StackPanel><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Объём'}"/><TextBlock Style="{StaticResource MetricValue}" x:Name="UpVolume"/></StackPanel>
+                                        </UniformGrid>
+                                    </UniformGrid>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="1.55*"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Glass}" Padding="16,12">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Ellipse x:Name="StatsDot" DockPanel.Dock="Left" Width="7" Height="7" Margin="0,1,7,0"/>
+                                        <TextBlock x:Name="StatsState" FontSize="14" FontWeight="SemiBold"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="StatsStrategy" Margin="0,7,0,0" Style="{StaticResource MetricCaption}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="StatsTime" FontSize="23" FontWeight="SemiBold" Margin="0,1,0,7"/>
+                                    <DockPanel><TextBlock x:Name="StatsAi" DockPanel.Dock="Right" FontSize="12"/><TextBlock Style="{StaticResource MetricCaption}" Text="AI Services"/></DockPanel>
+                                    <DockPanel Margin="0,5,0,0"><TextBlock x:Name="StatsTg" DockPanel.Dock="Right" FontSize="12"/><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Мост Telegram'}"/></DockPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="ProbeCard" Grid.Column="2" Style="{StaticResource Glass}" Padding="16,12">
+                                <DockPanel>
+                                    <DockPanel DockPanel.Dock="Top">
+                                        <TextBlock x:Name="ProbeStamp" DockPanel.Dock="Right" Style="{StaticResource MetricCaption}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{ui:Loc 'Проверка HTTPS'}" FontSize="14" FontWeight="SemiBold" ToolTip="{ui:Loc 'Последняя проверка выбранной стратегии. Короче полоса — быстрее ответ.'}"/>
+                                    </DockPanel>
+                                    <Grid Margin="0,6,0,0">
+                                        <UniformGrid x:Name="ProbeRows" Columns="1"/>
+                                        <StackPanel x:Name="NoProbes" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <TextBlock x:Name="ProbeHint" Style="{StaticResource MetricCaption}" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+                                            <Button Style="{StaticResource Action}" Content="{ui:Loc 'К стратегиям  →'}" Click="TabStrategiesButton_Click" Padding="14,7" Margin="0,10,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource ThemeHighlight}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                    <Grid x:Name="SettingsPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                        <DockPanel Margin="0,1,0,17">
+                            <TextBlock DockPanel.Dock="Right" x:Name="SaveHint" Text="{ui:Loc 'Автосохранение'}" FontSize="12" Foreground="#8CA49F" VerticalAlignment="Center"/>
+                            <TextBlock Text="{ui:Loc 'Параметры приложения'}" FontSize="22" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <Border Grid.Row="1" Style="{StaticResource Surface}" Padding="4" Margin="0,0,0,16" Background="{DynamicResource ThemeSidebar}">
+                            <UniformGrid Columns="5" Height="36">
+                                <RadioButton x:Name="GeneralChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Общие'}" IsChecked="True" GroupName="Sections" Click="Section_Click"/>
+                                <RadioButton x:Name="LookChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Оформление'}" GroupName="Sections" Click="Section_Click"/>
+                                <RadioButton x:Name="UpdatesChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Обновления'}" GroupName="Sections" Click="Section_Click"/>
+                                <RadioButton x:Name="SystemChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Система'}" GroupName="Sections" Click="Section_Click"/>
+                                <RadioButton x:Name="AboutChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'О программе'}" GroupName="Sections" Click="Section_Click"/>
+                            </UniformGrid>
+                        </Border>
+                        <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <Grid VerticalAlignment="Top">
+                                <Rectangle Style="{StaticResource PanelShadow}"/>
+                                <Border Style="{StaticResource Surface}" Padding="18,2">
+                                    <Grid>
+                    <StackPanel x:Name="GeneralPage">
+                        <Border Padding="0,12" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Style="{StaticResource Surface}" Background="{DynamicResource ThemeBase}" Padding="3" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Height="32">
+                                        <RadioButton x:Name="RussianPref" Width="94" Content="Русский" Style="{StaticResource Choice}" Click="Language_Click"/>
+                                        <RadioButton x:Name="EnglishPref" Width="94" Content="English" Style="{StaticResource Choice}" Click="Language_Click"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Язык интерфейса'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LanguageHint" Foreground="#9BABBB" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="LoginRow" Padding="0,12" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <CheckBox x:Name="LoginPref" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Loc 'Автозапуск с Windows'}" Click="LoginPref_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Автозапуск с Windows'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock  Text="{ui:Loc 'При запуске Windows выбранная стратегия включится в фоне.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="AutoAiRow" Padding="0,12" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <CheckBox x:Name="AutoAiPref" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          AutomationProperties.Name="{ui:Loc 'Автоподключение AI Services'}" Click="Preference_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <Path Data="{StaticResource AiIcon}" Width="21" Height="21" Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.5" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Автоподключение AI Services'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'При запуске ZapretUI включать VPN для выбранных нейросетей.'}" Foreground="#9BABBB" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="AutoFeedRow" Padding="0,12" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Style="{StaticResource Surface}" Background="{DynamicResource ThemeBase}" Padding="3" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Height="32">
+                                        <RadioButton x:Name="FeedOff" Width="62" Content="{ui:Loc 'Выкл.'}" Style="{StaticResource Choice}" Click="Preference_Click"/>
+                                        <RadioButton x:Name="FeedHourly" Width="90" Content="{ui:Loc 'Раз в час'}" Style="{StaticResource Choice}" Click="Preference_Click"/>
+                                        <RadioButton x:Name="FeedDaily" Width="98" Content="{ui:Loc 'Раз в день'}" Style="{StaticResource Choice}" Click="Preference_Click"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,10,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Автообновление подписок VPN'}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{ui:Loc 'Обновлять серверы в фоне.'}" Foreground="#9BABBB" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="TrayRow" Padding="0,12" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <CheckBox x:Name="TrayPref" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Loc 'Сворачивать в трей'}" Click="Preference_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE921;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Сворачивать в трей'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock  Text="{ui:Loc 'Кнопка «−» скроет окно. Нажмите на значок в трее, чтобы открыть его снова.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Padding="0,12" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,0">
+                            <DockPanel>
+                                <CheckBox x:Name="AlertsPref" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Loc 'Уведомления Windows'}" Click="Preference_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xEA8F;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Уведомления Windows'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock  Text="{ui:Loc 'Предупреждать об ошибках автозапуска и остановке стратегии в фоне.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="LookPage" Visibility="Collapsed">
+                        <Border Padding="0,22" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <CheckBox x:Name="IntroPref" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Loc 'Заставка при запуске'}" Click="Preference_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Заставка при запуске'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock  Text="{ui:Loc 'Показывать анимацию ZapretUI при открытии приложения.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Padding="0,22" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <CheckBox x:Name="WavesPref" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Loc 'Волны и переходы'}" Click="Preference_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Волны и переходы'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock  Text="{ui:Loc 'Анимация сигнала и плавная смена страниц.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <StackPanel Margin="0,14,0,18">
+                            <TextBlock Text="{ui:Loc 'Цветовая тема'}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,11"/>
+                            <UniformGrid x:Name="ThemeOptions" Columns="4" Margin="-5,0">
+                                <UniformGrid.Resources>
+                                    <Style x:Key="ThemeChoice" TargetType="RadioButton">
+                                        <Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="Margin" Value="5,0"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="RadioButton">
+                                                    <Border x:Name="Frame" CornerRadius="9" BorderThickness="1" Padding="4"
+                                                            Background="#99090E14" BorderBrush="#39444F">
+                                                        <StackPanel>
+                                                            <Border CornerRadius="6" Height="50" Background="{TemplateBinding Background}">
+                                                                <Grid>
+                                                                    <Viewbox Stretch="Fill" Margin="5,7" Opacity=".95">
+                                                                        <Canvas Width="136" Height="36">
+                                                                            <Path Data="M0,20 C24,20 31,0 57,14 S91,36 114,19 Q127,11 136,14 M0,20 C28,20 31,4 57,16 S91,32 114,19 Q127,13 136,14"
+                                                                                  Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1.4"/>
+                                                                            <Path Data="M0,21 C24,21 39,37 65,17 S98,9 115,18 Q125,23 136,16 M0,21 C24,21 39,30 65,17 S98,12 115,18 Q125,20 136,16"
+                                                                                  Stroke="{TemplateBinding Foreground}" StrokeThickness="1.3"/>
+                                                                            <Ellipse Canvas.Left="61" Canvas.Top="15" Width="5" Height="5" Fill="White"/>
+                                                                        </Canvas>
+                                                                    </Viewbox>
+                                                                </Grid>
+                                                            </Border>
+                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,3">
+                                                                <Path x:Name="Tick" Visibility="Collapsed" Data="M0,5 L4,9 11,1" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"
+                                                                      StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                                                <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Foreground="#C3D0DC" FontWeight="SemiBold" FontSize="13"/>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Frame" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsChecked" Value="True">
+                                                            <Setter TargetName="Frame" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                                            <Setter TargetName="Label" Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                                            <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </UniformGrid.Resources>
+                            </UniformGrid>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel x:Name="UpdatesPage" Margin="2,18" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" x:Name="CheckRelease" Content="{ui:Loc 'Проверить'}" Click="CheckRelease_Click" Style="{StaticResource Action}" Padding="18,9" VerticalAlignment="Center"/>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock x:Name="CurrentBuild" FontWeight="SemiBold" FontSize="21"/>
+                                <TextBlock x:Name="ReleaseStatus" Text="{ui:Loc 'Обновления из GitHub Releases'}" Foreground="{DynamicResource ThemeHighlight}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <Border BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,1,0,0" Margin="0,18,0,0" Padding="0,16">
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Right" x:Name="AutoCheck" Style="{StaticResource Switch}" AutomationProperties.Name="{ui:Loc 'Проверять обновления'}" Click="AutoCheck_Click"/>
+                                <StackPanel>
+                                    <TextBlock Text="{ui:Loc 'Автоматически проверять обновления'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'При запуске и каждые 6 часов. Установка только с вашего согласия.'}" TextWrapping="Wrap" Foreground="#A79AA3" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <StackPanel x:Name="ReleaseDetails" Visibility="Collapsed">
+                            <Border Style="{StaticResource Surface}" Background="{DynamicResource ThemeTint}" Padding="16">
+                                <StackPanel>
+                                    <TextBlock x:Name="ReleaseHeading" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}"/>
+                                    <TextBlock x:Name="ReleaseNotes" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <DockPanel x:Name="DownloadRow" Visibility="Collapsed" Margin="0,10,0,0">
+                                <Button DockPanel.Dock="Right" x:Name="CancelRelease" Style="{StaticResource Action}" Content="{ui:Loc 'Отменить'}" Click="CancelRelease_Click"/>
+                                <ProgressBar x:Name="ReleaseProgress" Maximum="100" Height="5" Margin="0,0,16,0" Foreground="{DynamicResource ThemeHighlight}"/>
+                            </DockPanel>
+                            <Button x:Name="InstallRelease" Click="InstallRelease_Click" Style="{StaticResource Primary}" Height="41" Margin="0,14,0,0"/>
+                        </StackPanel>
+                        <Border x:Name="InstalledChanges" Visibility="Collapsed" Style="{StaticResource Surface}" Padding="16" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="InstalledHeading" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}"/>
+                                <TextBlock x:Name="InstalledNotes" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="AboutPage" Visibility="Collapsed" Margin="0,18">
+                        <Border Style="{StaticResource Surface}" Background="{DynamicResource ThemeTint}" Padding="18,16">
+                            <DockPanel>
+                                <Rectangle DockPanel.Dock="Left" Width="48" Height="36" Margin="0,0,18,0" Fill="{DynamicResource BrandMark}" OpacityMask="{StaticResource BrandMask}"/>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="ZapretUI" FontSize="23" FontWeight="Bold"/>
+                                        <TextBlock Text="{Binding Text,ElementName=BrandVersion}" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{ui:Loc 'Разработано при помощи Codex'}" Foreground="#AAB6C4" Margin="0,3,0,0"/>
+                                    <TextBlock Text="© 2026 1wyler1" Margin="0,3,0,0" FontSize="13"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <TextBlock Text="{ui:Loc 'Лицензии'}" FontSize="18" FontWeight="SemiBold" Margin="0,18,0,6"/>
+                        <TextBlock Text="{ui:Loc 'Собственный код ZapretUI распространяется по лицензии MIT. Для сторонних компонентов действуют отдельные условия.'}" Foreground="#B6C2CE" TextWrapping="Wrap" LineHeight="20"/>
+                        <UniformGrid Columns="3" Margin="0,13,0,0" Height="38">
+                            <Button Content="{ui:Loc 'Лицензия MIT'}" Click="ShowLicense_Click" Style="{StaticResource Action}" Margin="0,0,6,0"/>
+                            <Button Content="{ui:Loc 'Авторы и компоненты'}" x:Name="NoticesButton" Click="ShowLicense_Click" Style="{StaticResource Action}" Margin="3,0"/>
+                            <Button Content="{ui:Loc 'Тексты лицензий'}" x:Name="LicensesButton" Click="ShowLicense_Click" Style="{StaticResource Action}" Margin="6,0,0,0"/>
+                        </UniformGrid>
+                        <TextBlock Text="Flowseal  ·  bol-van  ·  WinDivert  ·  Cygwin  ·  Xray-core  ·  .NET" FontSize="12" TextWrapping="Wrap" Foreground="#9BABBB" Margin="0,16,0,0"/>
+                    </StackPanel>
+                    <Grid x:Name="LicensePage" Visibility="Collapsed" Margin="0,14" Height="{Binding ActualHeight, ElementName=SettingsScroll}">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Left" Content="{ui:Loc 'Назад'}" Click="CloseLicense_Click" Style="{StaticResource Action}" Padding="16,7"/>
+                            <TextBlock x:Name="LicenseTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                        </DockPanel>
+                        <TextBox x:Name="LicenseBody" Grid.Row="1" Margin="0,10,0,36" Style="{StaticResource Editor}" IsReadOnly="True" TextWrapping="Wrap" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AutomationProperties.LabeledBy="{Binding ElementName=LicenseTitle}"/>
+                    </Grid>
+                    <StackPanel x:Name="SystemPage" Visibility="Collapsed">
+                        <Border x:Name="GameFilterRow" Padding="0,16" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <CheckBox x:Name="GameFilterCheck" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                          AutomationProperties.Name="{ui:Loc 'Поддержка онлайн-игр (GameFilter)'}" Checked="GameFilterCheck_Changed" Unchecked="GameFilterCheck_Changed"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Поддержка онлайн-игр (GameFilter)'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'Применять стратегию к игровым серверам и голосовым чатам.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Padding="0,16" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{ui:Loc 'Проверить'}" Width="112" Style="{StaticResource Action}" VerticalAlignment="Center" Click="CheckFiles_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Проверка компонентов'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="ComponentHint" Text="{ui:Loc 'Проверить наличие файлов движка, драйвера, скриптов и VPN.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Padding="0,16" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{ui:Loc 'Открыть'}" Width="112" Style="{StaticResource Action}" VerticalAlignment="Center" Click="TabLogButton_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE756;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Журнал событий'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock  Text="{ui:Loc 'Посмотреть сообщения приложения и ошибки подключения.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Padding="0,16" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,0">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{ui:Loc 'Сбросить'}" Width="112" Style="{StaticResource Action}" VerticalAlignment="Center" Click="ResetPrefs_Click"/>
+                                <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
+                                    <TextBlock Text="&#xE777;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{ui:Loc 'Сброс настроек'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock  Text="{ui:Loc 'Вернуть стандартное оформление, сворачивание в трей и уведомления.'}" Foreground="#9BABBB" Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                    <Grid x:Name="LogPanel" Visibility="Collapsed">
+                        <DockPanel>
+                            <DockPanel x:Name="LogToolbar" DockPanel.Dock="Top" Margin="0,0,0,18">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource Action}" Content="{ui:Loc 'Копировать'}" Click="CopyLogButton_Click"/>
+                                    <Button Style="{StaticResource Action}" Content="{ui:Loc 'Очистить'}" Margin="8,0,0,0" Click="ClearLogButton_Click"/>
+                                </StackPanel>
+                                <TextBlock Text="{ui:Loc 'Журнал событий'}" FontSize="22" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <Grid>
+                                <Rectangle Style="{StaticResource PanelShadow}"/>
+                            <Border Style="{StaticResource Surface}" Background="{DynamicResource ThemeBase}" Padding="4">
+                                <TextBox x:Name="LogBox" Style="{StaticResource Editor}" IsReadOnly="True" IsUndoEnabled="False" TextWrapping="Wrap"/>
+                            </Border>
+                            </Grid>
+                        </DockPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            </Grid>
+            </Grid>
+            <!-- ==================== НИЖНЯЯ СТРОКА ==================== -->
+            <Border Grid.Row="2" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,1,0,0" Background="{DynamicResource ThemeBase}" Padding="18,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="LastLogTicker"
+                               Grid.Column="0"
+                               Text="{ui:Loc '[СИСТЕМА] Готово к запуску'}"
+                               FontFamily="Consolas"
+                               FontSize="11.5"
+                               Foreground="#9AAABA"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"
+                               Cursor="Hand"
+                               MouseLeftButtonUp="FooterLogTicker_Click"/>
+
+                    <TextBlock x:Name="FooterStatusText"
+                               Grid.Column="1"
+                               Text="WINWS2: IDLE  ·  TG-WS OFF"
+                               FontFamily="Consolas"
+                               FontSize="11.5"
+                               Foreground="#92A5B4"
+                               VerticalAlignment="Center"
+                               Margin="16,0,0,0"/>
+                </Grid>
+            </Border>
+            <!-- The transparent layer also blocks clicks through the spotlight. -->
+            <Grid x:Name="GuideLayer" Grid.Row="1" Grid.RowSpan="2" Panel.ZIndex="900" Visibility="Collapsed"
+                  Background="Transparent" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
+                <Path x:Name="GuideShade" Fill="#C005090D" IsHitTestVisible="False"/>
+                <Path x:Name="GuideOutline" Stroke="{DynamicResource ThemeAccent}" StrokeThickness="1.3" IsHitTestVisible="False"/>
+                <Border x:Name="GuideMenu" Width="654" Margin="12" VerticalAlignment="Center"
+                        Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeLine}" BorderThickness="1" CornerRadius="16" Padding="24,20">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Width="32" Height="32" Padding="0" Content="✕" Click="CloseGuide_Click" ToolTip="{ui:Loc 'Закрыть  ·  Esc'}" AutomationProperties.Name="{ui:Loc 'Закрыть инструкцию'}"/>
+                            <TextBlock Text="{ui:Loc 'Что хотите сделать?'}" FontWeight="SemiBold" Foreground="#F1F8FA" FontSize="24"/>
+                        </DockPanel>
+                        <TextBlock Text="{ui:Loc 'Выберите тему. Кнопки на экране можно нажать после выхода из инструкции.'}" Margin="0,5,0,15" Foreground="#A1B8C2" FontSize="14"/>
+                        <ItemsControl x:Name="GuideTopics" Margin="-5,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource Action}" Margin="5" Height="68" HorizontalContentAlignment="Stretch"
+                                            Padding="12,0" Background="{DynamicResource ThemeRaised}" Click="GuideTopic_Click" AutomationProperties.Name="{Binding Name}">
+                                        <DockPanel>
+                                            <Path DockPanel.Dock="Right" Data="M0,0 L4,4 0,8" Stroke="#7F9FA8" StrokeThickness="1.5" VerticalAlignment="Center"/>
+                                            <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource ThemeTint}" Margin="0,0,12,0">
+                                                <Grid>
+                                                    <TextBlock x:Name="TopicGlyph" Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource ThemeHighlight}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    <Path x:Name="TopicVector" Width="21" Height="21" Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.55"
+                                                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                </Grid>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontSize="15" Foreground="#EFF7FA"/>
+                                                <TextBlock Text="{Binding Summary}" Margin="0,3,0,0" FontSize="12.5" FontWeight="Normal" Foreground="#A4BAC3"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Icon}" Value="AiIcon">
+                                            <Setter TargetName="TopicGlyph" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="TopicVector" Property="Data" Value="{StaticResource AiIcon}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Icon}" Value="TelegramIcon">
+                                            <Setter TargetName="TopicGlyph" Property="Visibility" Value="Collapsed"/>
+                                            <Setter TargetName="TopicVector" Property="Data" Value="{StaticResource TelegramIcon}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <DockPanel Margin="0,16,0,0">
+                            <Button x:Name="GuideStart" DockPanel.Dock="Right" Content="{ui:Loc 'Показать всё   →'}" Click="GuideStart_Click" Style="{StaticResource Primary}" Height="38" Padding="22,0"/>
+                            <TextBlock Text="{ui:Loc '←  →   Листать шаги       Esc   Закрыть'}" VerticalAlignment="Center" Foreground="#92ABB5" FontSize="13"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="GuideCard" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Left"
+                        CornerRadius="13" Padding="16" Background="{DynamicResource ThemePanel}" BorderBrush="{DynamicResource ThemeLine}" BorderThickness="1">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Menu}" Content="✕" Padding="6,4" Click="CloseGuide_Click" ToolTip="{ui:Loc 'Закрыть  ·  Esc'}" AutomationProperties.Name="{ui:Loc 'Закрыть инструкцию'}"/>
+                                <Button Style="{StaticResource Menu}" Content="{ui:Loc '←  Все темы'}" Padding="0,4" Foreground="#B4C7CE" HorizontalAlignment="Left" Click="GuideIndex_Click"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,12,0,8">
+                                <TextBlock x:Name="GuideCount" DockPanel.Dock="Right" Foreground="#9BB4C0" FontSize="12"/>
+                                <TextBlock x:Name="GuideSection" Foreground="{DynamicResource ThemeHighlight}" FontWeight="SemiBold" FontSize="13"/>
+                            </DockPanel>
+                            <UniformGrid Rows="1" Height="4" x:Name="GuideProgress" Margin="0,0,-4,0"/>
+                        </StackPanel>
+                        <ScrollViewer Grid.Row="1" x:Name="GuideScroll" Margin="0,15" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <StackPanel>
+                                <TextBlock x:Name="GuideTitle" TextWrapping="Wrap" FontSize="19" FontWeight="SemiBold" Foreground="#F6FAFC" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="GuideBody" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,7,0,0" Foreground="#DFEAEE"/>
+                                <Border x:Name="GuideNote" Background="{DynamicResource ThemeTint}" CornerRadius="8" Padding="11,9" Margin="0,12,0,0">
+                                    <TextBlock x:Name="GuideTip" TextWrapping="Wrap" Foreground="{DynamicResource ThemeNote}" LineHeight="18" FontSize="13"/>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <Grid Grid.Row="2" Height="36">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Button x:Name="GuidePrev" Style="{StaticResource Action}" Content="{ui:Loc 'Назад'}" Click="GuidePrev_Click" Padding="12,0"/>
+                            <Button x:Name="GuideNext" Grid.Column="1" Style="{StaticResource Primary}" Margin="8,0,0,0" Padding="6,0" Click="GuideNext_Click"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+            <!-- Startup wordmark. The main window is already laid out underneath. -->
+            <Grid x:Name="Intro" Grid.RowSpan="3" Panel.ZIndex="1000" Background="{DynamicResource ThemeBase}"
+                  MouseLeftButtonDown="SkipIntro" ClipToBounds="True">
+                <Ellipse Width="790" Height="440" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="{DynamicResource IntroGlow}" Offset="0"/>
+                            <GradientStop Color="{DynamicResource AccentFade}" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale"
+                            TextElement.FontFamily="Segoe UI Variable Display, Segoe UI" TextElement.FontSize="76">
+                    <StackPanel x:Name="IntroName" Orientation="Horizontal" Opacity="0" AutomationProperties.Name="ZapretUI">
+                        <StackPanel.RenderTransform>
+                            <TranslateTransform x:Name="IntroOffset"/>
+                        </StackPanel.RenderTransform>
+                        <Rectangle Width="74" Height="55" Margin="0,10,0,0" Fill="{DynamicResource BrandMark}" OpacityMask="{StaticResource BrandMask}"/>
+                        <TextBlock Text="apretUI" FontWeight="Bold">
+                            <TextBlock.Foreground>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0.15,1">
+                                    <GradientStop Color="#FFFFFF" Offset="0.3"/>
+                                    <GradientStop Color="#CBDBD9" Offset="1"/>
+                                </LinearGradientBrush>
+                            </TextBlock.Foreground>
+                        </TextBlock>
+                    </StackPanel>
+                    <Grid x:Name="IntroVersionSlot" ClipToBounds="True">
+                        <TextBlock x:Name="IntroVersion" Margin="20,0,0,0" FontWeight="Light" Opacity="0">
+                            <TextBlock.RenderTransform>
+                                <TranslateTransform x:Name="VersionOffset"/>
+                            </TextBlock.RenderTransform>
+                            <TextBlock.Foreground>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="{DynamicResource HighlightColor}" Offset="0.15"/>
+                                    <GradientStop Color="{DynamicResource AccentColor}" Offset="0.85"/>
+                                </LinearGradientBrush>
+                            </TextBlock.Foreground>
+                        </TextBlock>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
+

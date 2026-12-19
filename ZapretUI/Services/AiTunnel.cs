@@ -1,0 +1,149 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace ZapretUI.Services;
+
+internal sealed class AiTunnel : IDisposable
+{
+    private readonly JobObject _job = new();
+    private Process? _process;
+    private bool _desktop;
+    private volatile bool _disposing;
+    public bool Running => _process is { HasExited: false };
+    public event Action? Exited;
+    public int Port { get; private set; }
+    private int _checkPort;
+    public event Action<string>? RouteSeen;
+
+    // Emit only fixed allowlist names. Discard the original access line, errors and probe traffic.
+    internal static string? ObservedRoute(string? line, string[] domains)
+    {
+        if (line == null) return null;
+        if (line.Contains(" accepted ", StringComparison.Ordinal) && line.Contains(" [app-", StringComparison.Ordinal))
+        {
+            var target = AiDesktop.Targets.FirstOrDefault(t => line.EndsWith($" [{t.Tag} -> vpn]", StringComparison.Ordinal));
+            return target == null ? null : "TCP · " + target.Name;
+        }
+        if (!line.EndsWith(" [local -> vpn]", StringComparison.Ordinal)) return null;
+        const string start = " accepted //";
+        int a = line.IndexOf(start, StringComparison.Ordinal);
+        int b = line.LastIndexOf(":443 [local -> vpn]", StringComparison.Ordinal);
+        if (a < 0 || b <= a + start.Length) return null;
+        var host = line[(a + start.Length)..b].TrimEnd('.');
+        return domains.FirstOrDefault(d => host.Equals(d, StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static string Executable => Path.Combine(AppContext.BaseDirectory,"core","ai","xray.exe");
+
+    internal async Task StartCoreAsync(AiServices.Profile profile, string[] domains, CancellationToken ct)
+    {
+        if (domains.Length == 0) throw new AiServices.ConfigError(UiText.Get("Выберите хотя бы один сервис."));
+        if (!File.Exists(Executable)) throw new AiServices.ConfigError(UiText.Get("В сборке нет core/ai/xray.exe. Пересоберите проект."));
+        using var exe = new FileStream(Executable,FileMode.Open,FileAccess.Read,FileShare.Read,65536,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (Convert.ToHexString(await SHA256.HashDataAsync(exe, ct)) !=
+            "1CA7A2CF61BA2C5D20B21A80D405B57933939751081CB289F07BD8DDF7CC3185")
+            throw new AiServices.ConfigError(UiText.Get("Контрольная сумма ядра не совпала. Запуск отменён."));
+        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            Port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            using var check = new TcpListener(IPAddress.Loopback, 0);
+            check.Start();
+            _checkPort = ((IPEndPoint)check.LocalEndpoint).Port;
+        }
+        var config = AiServices.Config(profile,domains,Port,_checkPort);
+        var info = new ProcessStartInfo(Executable,"run -c stdin:")
+        {
+            WorkingDirectory = Path.GetDirectoryName(Executable)!,
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(false), RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        ct.ThrowIfCancellationRequested();
+        var child = _process = Process.Start(info) ?? throw new IOException();
+        if (!_job.AddProcess(child.Handle)) throw new AiServices.ConfigError(UiText.Get("Windows не разрешила привязать ядро к приложению."));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        child.OutputDataReceived += (_, e) =>
+        {
+            if (!_disposing && ObservedRoute(e.Data,domains) is { } name && seen.Add(name))
+                RouteSeen?.Invoke(name);
+        };
+        child.BeginOutputReadLine();
+        // Drain stderr for the lifetime of the process, beyond the startup timeout.
+        _ = DrainAsync(child.StandardError.BaseStream);
+        await child.StandardInput.WriteAsync(config.AsMemory(),ct);
+        child.StandardInput.Close();
+        for (int i=0; i<60 && !child.HasExited; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var socket = new TcpClient();
+            try { await socket.ConnectAsync(IPAddress.Loopback,Port,ct); return; }
+            catch (SocketException) { await Task.Delay(75,ct); }
+        }
+        throw new AiServices.ConfigError(UiText.Get("Ядро не запустилось. Проверьте параметры ключа и его транспорт."));
+    }
+
+    private static async Task DrainAsync(Stream stream)
+    {
+        try { await stream.CopyToAsync(Stream.Null, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+    }
+
+    internal async Task StartAsync(AiServices.Profile profile, string[] domains, Action enableRoutes, CancellationToken ct)
+    {
+        await StartCoreAsync(profile, domains, ct);
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposing, this);
+        enableRoutes();
+        if (AiDesktop.Selected(domains))
+        {
+            try
+            {
+                _desktop = AiDesktop.Apply(true);
+                if (!_desktop) throw new AiServices.ConfigError(UiText.Get("Не удалось активировать маршрут OpenAI."));
+                await AiDesktop.VerifyAsync(ct);
+                ct.ThrowIfCancellationRequested();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SocketException)
+            {
+                throw new AiServices.ConfigError(UiText.Get("Не удалось применить маршрут OpenAI. Проверьте доступ к файлу hosts и DNS Windows."));
+            }
+        }
+        _process!.Exited += (_,_) => { if (!_disposing) Exited?.Invoke(); };
+        _process.EnableRaisingEvents = true;
+        if (!Running) throw new IOException();
+    }
+
+    internal async Task<int> TestAsync(string domain, CancellationToken ct)
+    {
+        using var client = new HttpClient(new SocketsHttpHandler {
+            UseProxy = true, Proxy = new WebProxy("http://127.0.0.1:" + _checkPort),
+            AllowAutoRedirect = false, UseCookies = false, MaxResponseHeadersLength = 128 });
+        using var r = await client.GetAsync(domain == "gemini.google.com" ? "https://gemini.google.com/app" : $"https://{domain}/",HttpCompletionOption.ResponseHeadersRead,ct);
+        return (int)r.StatusCode;
+    }
+
+    public void Dispose()
+    {
+        if (_disposing) return;
+        _disposing = true;
+        try
+        {
+            if (_desktop) AiDesktop.Apply(false);
+        }
+        finally
+        {
+            try { if (Running) _process!.Kill(); }
+            catch (Exception) { /* The job handle also terminates the child. */ }
+            _job.Dispose();
+            _process?.Dispose();
+        }
+    }
+}

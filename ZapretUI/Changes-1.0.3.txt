@@ -1,0 +1,12 @@
+• Обновлены стратегии Lite, Compatibility, Dual Stack, Light и Deep Split. В частности, исправлены проблемы с загрузкой файлов Discord и доступом к X.
+• Adaptive теперь сохраняет при подборе отдельное правило для файлов Discord из Light и Deep Split.
+• Если вы остановите проверку или ни одна стратегия не подойдёт, ZapretUI попробует восстановить прежнее подключение.
+• Проверка быстрее распознаёт ответы сайтов и расходует меньше памяти. Если внешний VPN может повлиять на результат, в журнале появится подсказка.
+• Оптимизированы анимация волн, график трафика и работа моста Telegram. При временной ошибке чтения статистики история сохраняется.
+
+English
+• Updated Lite, Compatibility, Dual Stack, Light and Deep Split. Fixed issues with Discord attachments and access to X.
+• Adaptive now keeps the dedicated Discord attachment rule when it selects Light or Deep Split for that service.
+• If you cancel a test or no strategy qualifies, ZapretUI tries to restore your previous connection.
+• Website checks can recognize responses earlier and use less memory. The log now flags signs that an external VPN may affect the results.
+• Optimized wave animations, the traffic chart and the Telegram bridge. A temporary error reading network counters no longer clears your history.

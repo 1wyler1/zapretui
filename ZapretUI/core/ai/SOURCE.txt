@@ -1,0 +1,1 @@
+Xray-core v26.11.9 (Windows x64), unmodified, MPL-2.0. Source and release: https://github.com/XTLS/Xray-core/tree/v26.11.9

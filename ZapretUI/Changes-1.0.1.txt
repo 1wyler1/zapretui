@@ -1,0 +1,14 @@
+• В «Настройки → Общие» добавлен выбор русского и английского языка. Выбор сохраняется и применяется после перезапуска ZapretUI.
+• На английский переведены интерфейс, инструкция, описания стратегий, уведомления и сообщения самого приложения в журнале.
+• Исправлена ошибка подключения AI Services после неожиданного закрытия ZapretUI. Приложение распознаёт и отключает оставшийся неработающий сценарий прокси, даже если резервная копия повреждена или отсутствует.
+• При восстановлении сохраняются настройки ручного прокси и автоопределения Windows. Работающий прокси и сценарии других программ остаются без изменений.
+• Если подключению мешает другой прокси, сообщение подскажет, что проверить в Windows. Результат автоматического восстановления виден в журнале.
+• В «Настройки → Обновления» можно прочитать изменения установленной версии даже без интернета.
+
+English
+• Choose Russian or English in Settings → General. Your choice is saved and takes effect when you restart ZapretUI.
+• English is available throughout the interface, guide, strategy descriptions, notifications and ZapretUI log messages.
+• Fixed AI Services connection failures after an unexpected shutdown. ZapretUI detects and disables its own inactive proxy script even if the backup is missing or damaged.
+• Recovery preserves manual proxy and automatic detection settings in Windows. Active proxies and scripts from other apps are left untouched.
+• Clearer messages explain which Windows proxy settings to check if a conflict remains. Successful recovery appears in the log.
+• Settings → Updates now shows the installed version’s release notes even when offline.

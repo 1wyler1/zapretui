@@ -1,0 +1,259 @@
+diff --git a/nfq2/conntrack.c b/nfq2/conntrack.c
+index 169d3ed..c4fd77a 100644
+--- a/nfq2/conntrack.c
++++ b/nfq2/conntrack.c
+@@ -57,6 +57,7 @@ static void ConntrackPoolDestroyPool(t_conntrack_pool **pp)
+ }
+ void ConntrackPoolDestroy(t_conntrack *p)
+ {
++	p->recent = NULL;
+ 	ConntrackPoolDestroyPool(&p->pool);
+ }
+ 
+@@ -68,6 +69,7 @@ void ConntrackPoolInit(t_conntrack *p, time_t purge_interval, uint32_t timeout_s
+ 	p->timeout_udp = timeout_udp;
+ 	p->t_purge_interval = purge_interval;
+ 	p->t_last_purge = boottime();
++	p->recent = NULL;
+ 	p->pool = NULL;
+ }
+ 
+@@ -253,7 +255,7 @@ bool ConntrackPoolDoubleSearch(t_conntrack *p, const struct dissect *dis, t_ctra
+ 	return ConntrackPoolDoubleSearchPool(&p->pool, dis, ctrack, bReverse);
+ }
+ 
+-static bool ConntrackPoolFeedPool(t_conntrack_pool **pp, const struct dissect *dis, t_ctrack **ctrack, bool *bReverse)
++bool ConntrackPoolFeed(t_conntrack *p, const struct dissect *dis, t_ctrack **ctrack, bool *bReverse)
+ {
+ 	t_conn conn, connswp;
+ 	t_conntrack_pool *ctr;
+@@ -261,7 +263,25 @@ static bool ConntrackPoolFeedPool(t_conntrack_pool **pp, const struct dissect *d
+ 	uint8_t proto = dis->tcp ? IPPROTO_TCP : dis->udp ? IPPROTO_UDP : IPPROTO_NONE;
+ 
+ 	if (!ConntrackExtractConn(&conn, false, dis)) return false;
+-	if ((ctr = ConntrackPoolSearch(*pp, &conn)))
++	// Same key and direction as the hash table. Always run TCP/UDP state updates.
++	ctr = p->recent;
++	if (ctr)
++	{
++		const t_conn *last = &ctr->conn;
++		if (!memcmp(last, &conn, sizeof(conn)))
++			b_rev = false;
++		else if (last->sport == conn.dport && last->dport == conn.sport &&
++			last->l3proto == conn.l3proto && last->l4proto == conn.l4proto &&
++			!memcmp(&last->src, &conn.dst, sizeof(t_addr)) &&
++			!memcmp(&last->dst, &conn.src, sizeof(t_addr)))
++			b_rev = true;
++		else
++			goto lookup;
++		ConntrackFeedPacket(&ctr->track, b_rev, dis);
++		goto ok;
++	}
++lookup:
++	if ((ctr = ConntrackPoolSearch(p->pool, &conn)))
+ 	{
+ 		ConntrackFeedPacket(&ctr->track, (b_rev = false), dis);
+ 		goto ok;
+@@ -269,7 +289,7 @@ static bool ConntrackPoolFeedPool(t_conntrack_pool **pp, const struct dissect *d
+ 	else
+ 	{
+ 		connswap(&conn, &connswp);
+-		if ((ctr = ConntrackPoolSearch(*pp, &connswp)))
++		if ((ctr = ConntrackPoolSearch(p->pool, &connswp)))
+ 		{
+ 			ConntrackFeedPacket(&ctr->track, (b_rev = true), dis);
+ 			goto ok;
+@@ -278,7 +298,7 @@ static bool ConntrackPoolFeedPool(t_conntrack_pool **pp, const struct dissect *d
+ 	b_rev = dis->tcp && tcp_synack_segment(dis->tcp);
+ 	if ((dis->tcp && tcp_syn_segment(dis->tcp)) || b_rev || dis->udp)
+ 	{
+-		if ((ctr = ConntrackNew(pp, b_rev ? &connswp : &conn)))
++		if ((ctr = ConntrackNew(&p->pool, b_rev ? &connswp : &conn)))
+ 		{
+ 			ConntrackFeedPacket(&ctr->track, b_rev, dis);
+ 			goto ok;
+@@ -286,15 +306,13 @@ static bool ConntrackPoolFeedPool(t_conntrack_pool **pp, const struct dissect *d
+ 	}
+ 	return false;
+ ok:
++	p->recent = ctr;
+ 	ctr->track.pos.ipproto = proto;
+ 	if (ctrack) *ctrack = &ctr->track;
+ 	if (bReverse) *bReverse = b_rev;
+ 	return true;
+ }
+-bool ConntrackPoolFeed(t_conntrack *p, const struct dissect *dis, t_ctrack **ctrack, bool *bReverse)
+-{
+-	return ConntrackPoolFeedPool(&p->pool, dis, ctrack, bReverse);
+-}
++
+ 
+ static bool ConntrackPoolDropPool(t_conntrack_pool **pp, const struct dissect *dis)
+ {
+@@ -312,6 +330,7 @@ static bool ConntrackPoolDropPool(t_conntrack_pool **pp, const struct dissect *d
+ }
+ bool ConntrackPoolDrop(t_conntrack *p, const struct dissect *dis)
+ {
++	p->recent = NULL;
+ 	return ConntrackPoolDropPool(&p->pool, dis);
+ }
+ 
+@@ -334,6 +353,7 @@ void ConntrackPoolPurge(t_conntrack *p)
+ 					) || (t->conn.l4proto == IPPROTO_UDP && tidle >= p->timeout_udp)
+ 				)
+ 			{
++				if (p->recent == t) p->recent = NULL;
+ 				HASH_DEL(p->pool, t); ConntrackFreeElem(t);
+ 			}
+ 		}
+diff --git a/nfq2/conntrack.h b/nfq2/conntrack.h
+index 42caf8b..7b73746 100644
+--- a/nfq2/conntrack.h
++++ b/nfq2/conntrack.h
+@@ -99,6 +99,7 @@ typedef struct
+ 	uint32_t timeout_syn,timeout_established,timeout_fin,timeout_udp;
+ 	time_t t_purge_interval, t_last_purge;
+ 	t_conntrack_pool *pool;
++	t_conntrack_pool *recent; // non-owning, single packet processing thread
+ } t_conntrack;
+ 
+ void ConntrackPoolInit(t_conntrack *p, time_t purge_interval, uint32_t timeout_syn, uint32_t timeout_established, uint32_t timeout_fin, uint32_t timeout_udp);
+diff --git a/nfq2/helpers.c b/nfq2/helpers.c
+index 3c27805..7712903 100644
+--- a/nfq2/helpers.c
++++ b/nfq2/helpers.c
+@@ -435,11 +435,37 @@ bool file_mod_signature(const char *filename, file_mod_sig *ms)
+ 		FILE_MOD_RESET(ms);
+ 		return false;
+ 	}
++	ms->checked_ms = 0;
+ 	ms->mod_time = st.st_mtim;
+ 	ms->size = st.st_size;
+ 	return true;
+ }
+ 
++// A list may be shared by multiple profiles. Cache only successful probes,
++// never failures or uncommitted replacements. No timer or background thread.
++bool list_needs_reload(const char *filename, file_mod_sig *loaded, file_mod_sig *next, bool *changed)
++{
++	struct timespec ts;
++	uint64_t now = 0;
++	*changed = false;
++	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
++	{
++		now = (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++		if (loaded->checked_ms && now - loaded->checked_ms < 200)
++			return true;
++	}
++	if (!file_mod_signature(filename, next))
++		return false;
++	if (FILE_MOD_COMPARE(loaded, next))
++		loaded->checked_ms = now;
++	else
++	{
++		next->checked_ms = now;
++		*changed = true;
++	}
++	return true;
++}
++
+ bool file_open_test(const char *filename, int flags)
+ {
+ 	int fd = open(filename, flags);
+diff --git a/nfq2/helpers.h b/nfq2/helpers.h
+index b0709e1..9b45d1f 100644
+--- a/nfq2/helpers.h
++++ b/nfq2/helpers.h
+@@ -84,7 +84,10 @@ typedef struct
+ {
+ 	struct timespec mod_time;
+ 	off_t size;
++	// Zero invalidates the polling window, including on an explicit reload.
++	uint64_t checked_ms;
+ } file_mod_sig;
++bool list_needs_reload(const char *filename, file_mod_sig *loaded, file_mod_sig *next, bool *changed);
+ #define FILE_MOD_COMPARE(ms1,ms2) (((ms1)->mod_time.tv_sec==(ms2)->mod_time.tv_sec) && ((ms1)->mod_time.tv_nsec==(ms2)->mod_time.tv_nsec) && ((ms1)->size==(ms2)->size))
+ #define FILE_MOD_RESET(ms) memset(ms,0,sizeof(file_mod_sig))
+ bool file_mod_signature(const char *filename, file_mod_sig *ms);
+diff --git a/nfq2/hostlist.c b/nfq2/hostlist.c
+index 959dc49..c9ce77b 100644
+--- a/nfq2/hostlist.c
++++ b/nfq2/hostlist.c
+@@ -129,13 +129,14 @@ static bool LoadHostList(struct hostlist_file *hfile, bool *bChanged)
+ 	if (hfile->filename)
+ 	{
+ 		file_mod_sig fsig;
+-		if (!file_mod_signature(hfile->filename, &fsig))
++		bool changed;
++		if (!list_needs_reload(hfile->filename, &hfile->mod_sig, &fsig, &changed))
+ 		{
+ 			// stat() error
+ 			DLOG_PERROR("file_mod_signature");
+ 			goto unchanged;
+ 		}
+-		if (FILE_MOD_COMPARE(&hfile->mod_sig,&fsig)) return true; // up to date
++		if (!changed) return true; // up to date
+ 		// check if it's readable. do not destroy in-memory copy if not
+ 		if (!file_open_test(hfile->filename, O_RDONLY))
+ 		{
+diff --git a/nfq2/ipset.c b/nfq2/ipset.c
+index b6521cb..fa92826 100644
+--- a/nfq2/ipset.c
++++ b/nfq2/ipset.c
+@@ -141,13 +141,14 @@ static bool LoadIpset(struct ipset_file *hfile)
+ 	if (hfile->filename)
+ 	{
+ 		file_mod_sig fsig;
+-		if (!file_mod_signature(hfile->filename, &fsig))
++		bool changed;
++		if (!list_needs_reload(hfile->filename, &hfile->mod_sig, &fsig, &changed))
+ 		{
+ 			// stat() error
+ 			DLOG_PERROR("file_mod_signature");
+ 			goto unchanged;
+ 		}
+-		if (FILE_MOD_COMPARE(&hfile->mod_sig,&fsig)) return true; // up to date
++		if (!changed) return true; // up to date
+ 		// check if it's readable. do not destroy in-memory copy if not
+ 		if (!file_open_test(hfile->filename, O_RDONLY))
+ 		{
+diff --git a/nfq2/nfqws.c b/nfq2/nfqws.c
+index 9815678..c0bfd01 100644
+--- a/nfq2/nfqws.c
++++ b/nfq2/nfqws.c
+@@ -859,7 +859,8 @@ static int win_main(void)
+ 	uint8_t verdict;
+ 	bool bOutbound;
+ 	uint32_t mark;
+-	char ifname[IFNAMSIZ];
++	char ifname[IFNAMSIZ] = {0};
++	uint32_t last_ifidx = 0, last_subidx = 0;
+ 	int res=0;
+ 	WINDIVERT_ADDRESS wa[WINDIVERT_BULK_MAX];
+ 	uint8_t *packets = NULL, *packet, *mod=NULL;
+@@ -984,8 +985,13 @@ static int win_main(void)
+ 					}
+ 				}
+ 
+-				*ifname = 0;
+-				snprintf(ifname, sizeof(ifname), "%u.%u", wa[n].Network.IfIdx, wa[n].Network.SubIfIdx);
++				// Same adapter for most bursts. Refresh on either index change.
++				if (!*ifname || last_ifidx != wa[n].Network.IfIdx || last_subidx != wa[n].Network.SubIfIdx)
++				{
++					last_ifidx = wa[n].Network.IfIdx;
++					last_subidx = wa[n].Network.SubIfIdx;
++					snprintf(ifname, sizeof(ifname), "%u.%u", last_ifidx, last_subidx);
++				}
+ 				DLOG("\npacket: id=%u len=%zu %s IPv6=%u IPChecksum=%u TCPChecksum=%u UDPChecksum=%u IfIdx=%u.%u\n", id, packet_len, wa[n].Outbound ? "outbound" : "inbound", wa[n].IPv6, wa[n].IPChecksum, wa[n].TCPChecksum, wa[n].UDPChecksum, wa[n].Network.IfIdx, wa[n].Network.SubIfIdx);
+ 				if (wa[n].Impostor)
+ 				{
+@@ -3347,7 +3353,8 @@ fmark_err:
+ 		}
+ 	}
+ 	HANDLE hMutexArg = NULL;
+-	if (bDupCheck && params.intercept)
++	// Validation exits before capture and must not reserve a live filter.
++	if (!bDry && bDupCheck && params.intercept)
+ 	{
+ 		char mutex_name[32];
+ 		snprintf(mutex_name, sizeof(mutex_name), "Global\\winws2_arg_%u", hash_jen(hash_wf, sizeof(hash_wf)));

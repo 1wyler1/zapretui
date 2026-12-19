@@ -1,0 +1,441 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.WebSockets;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using ZapretUI.Services;
+
+// Local fixtures only. No real VPN credentials, Windows hosts, registry edits or external requests.
+if (args.Contains("--wait-for-job")) { Thread.Sleep(8000); return; }
+int passed = 0;
+void Check(bool ok,string test)
+{
+    if (!ok) throw new Exception(test);
+    passed++;
+}
+void Reject(Action action,string test)
+{
+    try { action(); }
+    catch(Exception e) when (e is IOException or AiServices.ConfigError) { passed++; return; }
+    throw new Exception(test);
+}
+
+var items = StrategyStore.Load();
+Check(items.Count==13,"Strategy count");
+Check(items.Select(s=>s.ShortCode).Distinct().Count()==items.Count,"Unique labels");
+Check(items.Select(s=>string.Join(" ",s.Args)).Distinct().Count()==items.Count,"Distinct arguments");
+foreach(var item in items)
+{
+    Check(item.Args.Length>0 && item.Args.All(x=>!string.IsNullOrWhiteSpace(x)),item.Name);
+    Check(item.Args.Any(a=>a.Contains("ipset-telegram.txt")), "Telegram list");
+}
+StrategyTestResult Result(int i,int passes,int latency,bool crashed=false) =>
+    new(items[i],crashed,Enumerable.Range(0,4).Select(n=>new ProbeResult("test",n<passes,latency)).ToList());
+Check(StrategyTester.PickBest([Result(0,3,1), Result(1,4,150), Result(2,4,110),Result(3,4,3,true)])?.Strategy==items[2],"ranking");
+Check(StrategyTester.PickBest([Result(0,0,1),Result(1,4,1,true)])==null,"no eligible strategy");
+Check(StrategyTester.AcceptStatus("YT",HttpStatusCode.OK) && !StrategyTester.AcceptStatus("YT",HttpStatusCode.NoContent),"YouTube page probe");
+StrategyTestResult RunCase(int index, int yt, int image, int discord, int x) =>
+    new(items[index],false,[new("YT",yt>0,yt),new("YT-Img",image>0,image),new("Discord",discord>0,discord),new("X",x>0,x)]);
+var basisTest = RunCase(0,120,125,155,130);
+var five = RunCase(0,120,125,155,130);
+five.Probes.Add(new("DC-CDN",true,165));
+var cdnOnly = RunCase(1,0,0,0,0);
+cdnOnly.Probes.Add(new("DC-CDN",true,50));
+Check(StrategyTester.TargetCount==5 && five.TotalCount==5 && five.PassedCount==5,"five targets");
+Check(StrategyTester.PickBest([cdnOnly])==null,"CDN alone is not enough");
+var combinedPlan=StrategyTester.PlanFor([five,cdnOnly])!;
+Check(combinedPlan.Cdn=="V2" && combinedPlan.Discord=="V1","CDN ranked independently");
+Check(StrategyStore.Restore(combinedPlan,items)!.Args.Contains("--hostlist-domains=cdn.discordapp.com"),"CDN rule");
+Check(StrategyStore.Restore(combinedPlan with {Cdn=null},items)!=null,"legacy adaptive plan");
+Check(ServiceStatus.FromProbe(new("YT-Img",true,4)).Label=="Превью YT","YT preview label");
+var shared = RunCase(1,60,220,70,200);
+shared.Probes.Add(new("DC-CDN",true,200));
+Check(StrategyTester.PlanFor([five,shared]) is {Youtube:"V2",Discord:"V2",Preview:"V1",Cdn:"V1",X:"V1"},"same source wins YouTube and Discord");
+var sweep = RunCase(2,50,45,60,55);
+sweep.Probes.Add(new("DC-CDN", true,50));
+var allOne = StrategyTester.PlanFor([five,shared,sweep]);
+Check(allOne == new AdaptivePlan("V3","V3","V3","V3","V3","V3"),"all five can use one source");
+Check(StrategyStore.Restore(allOne,items)?.Plan == allOne,"restore shared source plan");
+Check(StrategyTester.PlanFor([new(StrategyStore.Restore(allOne,items)!,false,five.Probes)])==null,"no recursive Adaptive");
+Check(ZapretRunner.DllInitializationFailed == -1073741502,"Windows DLL initialization exit code");
+using(var cancelledRunner = new ZapretRunner())
+{
+    try { await cancelledRunner.StartForTestAsync([], false, false, new CancellationToken(true)); Check(false,"expected cancellation"); }
+    catch(OperationCanceledException) { Check(!cancelledRunner.IsRunning,"cancelled before launch"); }
+}
+string[] Sections(string code) => string.Join(" ",items.Single(x=>x.ShortCode==code).Args).Split(" --new ");
+string TelegramTls(string code) => Sections(code).Single(s => s.Contains("Telegram TLS"));
+Check(TelegramTls("C1")==TelegramTls("V1") && TelegramTls("L3")==TelegramTls("V1"), "shared Telegram rule retained");
+IEnumerable<string> SiteRules(string code) => Sections(code).Where(s => !s.Contains("Telegram TLS")).SelectMany(s => s.Split(' '));
+Check(SiteRules("L3").All(a=>!a.Contains("repeats=")||a.Contains("repeats=1")),"Lite limits repeats");
+Check(!SiteRules("C1").Any(a=>a.Contains("disorder")||a.Contains("tcp_md5")||a.Contains("ip_ttl=")),"compatibility");
+Check(items.Single(x=>x.ShortCode=="D1").Args.Any(a=>a.Contains("ip6_autottl")&&a.Contains("ip_autottl")),"dual stack");
+Check(StrategyTester.FamilySummary(new("YT-Img",true,15),new("YT-Img",false,0)).Contains("IPv6 — нет ответа"),"IPv4 only");
+foreach (var code in new[]{"L2","M2"})
+{
+    var expected = Sections(code).Single(s => s.Contains("Discord CDN"));
+    var rebuilt = StrategyStore.Restore(new AdaptivePlan("V1","V1","V1","V1","V1",code), items)!;
+    Check(string.Join(" ",rebuilt.Args).Split(" --new ").Single(s => s.Contains("Discord CDN")) == expected,
+        "Adaptive preserves tested CDN for " + code);
+    Check(Sections(code).Any(s=>s.Contains("X TLS")), "separate X profile " + code);
+}
+Check(Sections("D1").Any(s=>s.Contains("X TLS")), "dual stack X");
+Check(!Sections("L3").Any(s=>s.Contains("Discord CDN")||s.Contains("X TLS")), "Lite keeps repeat limit across services");
+Check(StrategyTester.IsSyntheticAddress(IPAddress.Parse("198.18.0.0")) &&
+      StrategyTester.IsSyntheticAddress(IPAddress.Parse("198.19.255.255").MapToIPv6()) &&
+      !StrategyTester.IsSyntheticAddress(IPAddress.Parse("198.20.0.1")) &&
+      !StrategyTester.IsSyntheticAddress(IPAddress.IPv6Loopback), "check DNS diagnostic range");
+var shaky = RunCase(3,5,0,0,0);
+shaky.Probes[0]=shaky.Probes[0] with {Unstable=true};
+var plan = StrategyTester.PlanFor([basisTest, RunCase(1,60,0,0,0), RunCase(6,0,54,49,0),
+    RunCase(4,0,0,0,55),shaky, RunCase(8,1,1,1,1) with {EngineCrashed=true}]);
+Check(plan==new AdaptivePlan("V1","V2","M1","M1","V5","V1"),"independent stable sources");
+Check(StrategyTester.PlanFor([RunCase(0,0,1,0,0)])==null,"no plan for preview alone");
+Check(StrategyTester.PlanFor([RunCase(2,80,0,0,0)])==new AdaptivePlan("V3","V3","V3","V3","V3","V3"),"missing service uses base");
+var adaptive = StrategyStore.Restore(plan,items)!;
+Check(adaptive.IsPersonal && adaptive.Args.Contains("--blob=zero4:0x00000000") && adaptive.Args.Any(a=>a.StartsWith("--wf-tcp-in=")),"merged dependencies");
+var blocks=string.Join(" ",adaptive.Args).Split(" --new ");
+Check(blocks.Single(b=>b.Contains("YT-Media")).Contains("--in-range") &&
+      !blocks.Single(b=>b.Contains("Youtube")).Contains("--in-range"),"separate capture ranges");
+Check(blocks.Single(b=>b.Contains("Discord TLS")).Contains("--in-range") &&
+      blocks.Single(b=>b.Contains("X TLS")).Contains("tcp_md5"),"effective per-site rules");
+Check(StrategyStore.Restore(plan! with { X="--invalid" },items)==null,"unknown source");
+Check(StrategyStore.Restore(plan! with { X=null! },items)==null,"missing source");
+var savedPlan=JsonSerializer.Serialize(new AppSettings {Adaptive=plan,LastStrategyName=adaptive.Name});
+Check(!savedPlan.Contains("--lua") && StrategyStore.Restore(JsonSerializer.Deserialize<AppSettings>(savedPlan)!.Adaptive,items)!.Args.SequenceEqual(adaptive.Args),"rebuild from IDs");
+Check(!StrategyTester.PreservesCoverage(shaky,RunCase(0,30,0,0,0)),"reject unstable result");
+Check(!StrategyTester.PreservesCoverage(RunCase(3,1,0,1,1),basisTest),"reject lost service");
+Check(!StrategyTester.PreservesCoverage(basisTest with {EngineCrashed=true},basisTest),"reject crash");
+Check(StrategyTester.PreservesCoverage(basisTest,shaky),"confirmed coverage");
+using (var runner = new ZapretRunner())
+{
+    foreach (var item in items.Append(adaptive))
+    {
+        foreach (bool game in new[] {true,false})
+        foreach (bool tg in new[] {true,false})
+        {
+            string cmd = runner.ResolvePlaceholders(string.Join(" ",item.Args),game,tg);
+            string id = $"{item.ShortCode} game={game} tg={tg}";
+            Check(!cmd.Contains('{') && !cmd.Contains(",12,") && !cmd.Contains(",13,") &&
+                  !cmd.Contains(",12 ") && !cmd.Contains(",13 ") && !cmd.Contains(", "), id + " valid ports");
+            Check(cmd.Contains("GameFilter TCP")==game && cmd.Contains("GameFilter UDP")==game &&
+                  cmd.Contains("1024-65535")==game, id + " GameFilter");
+            Check(cmd.Contains("Telegram Voice")==tg && cmd.Contains("596-599,1400,3478")==tg &&
+                  cmd.Contains("TG WS Direct"), id + " Telegram");
+            var rules=cmd.Split(" --new ");
+            Check(rules.Where(rule=>rule.Contains("--hostlist-domains=")).All(rule=>rule.Contains("--import=h")),id + " exclusions");
+        }
+    }
+}
+Check(!items.Single(x=>x.ShortCode=="M2").Args.Any(a=>a.Contains("syndata")||a.Contains("wssize")||a.Contains("wf-tcp-in")),"M2 handshake");
+var mixed=Result(0,4,50);
+mixed.Probes[1]=mixed.Probes[1] with { Unstable=true };
+Check(StrategyTester.PickBest([mixed,Result(1,4,150)])?.Strategy==items[1],"stability before speed");
+Check(StrategyTester.PickBest([new(items[0],false,[new("YT-Img",true,1)])])==null,"preview alone");
+Check(!StrategyTester.AcceptStatus("X",HttpStatusCode.Redirect),"no redirect as success");
+async Task<ProbeResult> Simulate(string target,params HttpResponseMessage[] replies)
+{
+    using var client=new HttpClient(new SequenceHandler(replies));
+    return await StrategyTester.ProbeTwiceAsync(client,new(target,"https://example.invalid/"),default);
+}
+HttpResponseMessage Html() => new(HttpStatusCode.OK) { Content = new StringContent("<html>error</html>",Encoding.UTF8,"text/html") };
+HttpResponseMessage Gateway() => new(HttpStatusCode.OK) { Content = new StringContent("{\"url\":\"wss://gateway.discord.gg\"}",Encoding.UTF8,"application/json") };
+Check(!(await Simulate("YT-Img",Html(),Html())).Success,"block page instead of image");
+Check(!(await Simulate("Discord",Html(),Html())).Success,"block page instead of JSON");
+HttpResponseMessage Avatar() => new(HttpStatusCode.OK) { Content = new ByteArrayContent([137,80,78,71,13,10,26,10,0,0,0,13]) { Headers = { ContentType = new("image/png") } } };
+Check((await Simulate("DC-CDN",Avatar(),Avatar())).Success,"Discord PNG");
+Check(!(await Simulate("DC-CDN",Html(),Html())).Success,"reject CDN block page");
+using(var stableClient = new HttpClient(new SequenceHandler([Gateway(),Gateway(),Html()])))
+{
+    var confirmed = await StrategyTester.ConfirmStableAsync(stableClient,new("Discord","https://example.invalid"),default);
+    Check(confirmed is {Success:true,Unstable:true,TwoOfThree:true} && ServiceStatus.FromProbe(confirmed).Hint.Contains("2 из 3"),"Stable third failure");
+}
+using(var stableClient = new HttpClient(new SequenceHandler([Gateway(),Gateway(),Gateway()])))
+    Check(await StrategyTester.ConfirmStableAsync(stableClient,new("Discord","https://example.invalid"),default) is { Success:true,Unstable:false }, "Stable confirmed");
+var partial=await Simulate("Discord",Html(),Gateway());
+Check(partial is { Success:true,Unstable:true } && ServiceStatus.FromProbe(partial).Hint.Contains("1 из 2"),"one transient failure");
+Check(!(await Simulate("X",Html(),Html())).Success,"X block page");
+HttpResponseMessage Page(string html) => new(HttpStatusCode.OK) { Content = new StringContent(html,Encoding.UTF8,"text/html") };
+Check((await Simulate("X",Page("<script src='https://abs.twimg.com/a'>"),Page("abs.twimg.com/b"))).Success,"X marker");
+Check((await Simulate("YT",Page("<script>ytcfg.set("),Page("i.ytimg.com/img"))).Success,"YT markers");
+Check(!(await Simulate("YT",Html(),Html())).Success,"YT block page");
+async Task TestPrefix(string body, bool valid, int expectedBytes)
+{
+    using var stream = new MemoryStream(Encoding.UTF8.GetBytes(body));
+    bool ok = await StrategyTester.ReadValidContentAsync(stream,"YT","text/html",default);
+    Check(ok==valid && stream.Position==expectedBytes, $"HTML probe reads {expectedBytes} bytes, valid={valid}");
+}
+await TestPrefix("YTCFG"+new string('a',20000), true, 4096);
+await TestPrefix(new string('a',4094)+"ytcfg"+new string('b',9000), true, 8192);
+await TestPrefix(new string('a',16379)+"ytcfg", true, 16384);
+await TestPrefix(new string('a',16380)+"ytcfg", false, 16384);
+await TestPrefix("error",false,5);
+await TestPrefix("",false,0);
+using (var stoppedStream = new MemoryStream(new byte[4096]))
+{
+    try
+    {
+        await StrategyTester.ReadValidContentAsync(stoppedStream, "YT", "text/html", new CancellationToken(true));
+        Check(false,"probe must stop on cancellation");
+    }
+    catch(OperationCanceledException) { Check(stoppedStream.Position==0,"probe cancels before first read"); }
+}
+HttpResponseMessage BadJson() => new(HttpStatusCode.OK) { Content = new StringContent("{}",Encoding.UTF8,"application/json") };
+Check(!(await Simulate("Discord",BadJson(),BadJson())).Success,"Discord gateway URL required");
+Check(await Simulate("YT",new HttpResponseMessage(HttpStatusCode.NoContent),new HttpResponseMessage(HttpStatusCode.NoContent)) is { Success:false },"204 no longer sufficient");
+Check((await Simulate("X",new HttpResponseMessage(HttpStatusCode.TooManyRequests))).Error?.Contains("429")==true,"rate limit not retried");
+
+var pickerRow = new AiServerView(new AiProfiles.Entry {Source=2, Label="🇵🇱 POLAND (WAW-1)   ·   VLESS",Key="vless://private@example.invalid:443?security=reality&type=xhttp"}, 1);
+Check(pickerRow.Matches(["польша","Vless","xhttp"]), "match localized country and transport");
+Check(pickerRow.Matches(["pl","waw"]), "match country code and title");
+Check(!pickerRow.Matches(["private"]) && !pickerRow.Matches(["poland","trojan"]), "filter visible fields only");
+pickerRow.SetLatency(90);
+Check(pickerRow.LatencyMs==90, "numeric latency");
+pickerRow.SetLatency(null,true);
+Check(pickerRow.LatencyMs==null, "pending latency");
+var traffic = new TrafficHistory();
+traffic.Record(0,100,100);
+Check(traffic.Window(-60).Length==0,"ignore past traffic");
+traffic.Record(1,125100,250100);
+traffic.Record(4,1250100,250100);
+var rates=traffic.Window(0);
+Check(rates.Length==2 && rates[0].Down==1 && rates[0].Up==2,"network rates");
+var received=TrafficHistory.Summarize(rates,0,true);
+Check(received.Average==2.5 && received.Peak==3 && received.Bytes==1250000,"duration weighted rates");
+Check(TrafficHistory.Summarize(rates,2,true).Bytes==750000,"partial range volume");
+Check(TrafficHistory.Summarize(rates,0,false).Bytes==250000,"sent volume");
+traffic.Record(5,0,0);
+traffic.Record(100,99999,0);
+Check(traffic.Window(4).Length==0,"counter reset and sleep");
+traffic.Record(101,99999,0);
+Check(traffic.Window(100).Single().Down==0,"idle connection");
+traffic.Record(1002,99999,0);
+Check(traffic.Window(0).Length==0,"expire history");
+
+var legacySettings = JsonSerializer.Deserialize<AppSettings>("{\"GameFilterEnabled\":true}")!;
+Check(!legacySettings.UseVideoRelay(true,false,false) && !new AppSettings().YouTubeRelayEnabled,"no implicit proxy on upgrade or fresh install");
+Check(legacySettings.MinimizeToTray && legacySettings.ShowIntro && legacySettings.BackgroundAlerts &&
+      legacySettings.AnimateWaves && legacySettings.Theme == "Sunset", "legacy UI defaults");
+foreach (string theme in new[]{"Emerald","Ocean","Lavender","Sunset","unknown"})
+{
+    var model = new AppSettings { Theme = theme, MinimizeToTray = false, ShowIntro = false,
+        BackgroundAlerts = false, AnimateWaves = false, AiNoticeAccepted = true };
+    var copy = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(model))!;
+    Check(copy.Theme == (theme == "unknown" ? "Sunset" : theme) && !copy.MinimizeToTray &&
+          !copy.ShowIntro && !copy.BackgroundAlerts && !copy.AnimateWaves && copy.AiNoticeAccepted, "UI settings " + theme);
+}
+var oldZoom = JsonSerializer.Deserialize<AppSettings>("{\"InterfaceZoom\":110,\"ShowIntro\":false}")!;
+Check(oldZoom.Theme == "Sunset" && !oldZoom.ShowIntro && !JsonSerializer.Serialize(oldZoom).Contains("InterfaceZoom"), "migrate legacy zoom");
+Check(!legacySettings.AiAutoConnect && legacySettings.FeedRefreshHours==0 && legacySettings.AiSelectedSites==null,"AI automation defaults");
+var autoOptions = new AppSettings { AiAutoConnect=true, AiSelectedSites=["Claude","AI Studio"], FeedRefreshHours=24 };
+var autoCopy = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(autoOptions))!;
+Check(autoCopy.AiAutoConnect && autoCopy.FeedRefreshHours==24 && autoCopy.AiSelectedSites!.SequenceEqual(autoOptions.AiSelectedSites),"AI preferences roundtrip");
+Check(new AppSettings { FeedRefreshHours=168 }.FeedRefreshHours==0,"invalid interval disabled");
+legacySettings.YouTubeRelayEnabled = true;
+var optedIn = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(legacySettings))!;
+Check(optedIn.UseVideoRelay(true,false,false),"persist video relay preference");
+Check(!optedIn.UseVideoRelay(false,false,false) && !optedIn.UseVideoRelay(true,true,false) &&
+      !optedIn.UseVideoRelay(true,false,true),"relay disabled when idle, testing or exiting");
+Check(!AiRouting.Script(["chatgpt.com"],8080).Contains("googlevideo.com"),"AI only keeps native video route");
+const string cdn="rr2---sn-c35z.googlevideo.com";
+Check(VideoRelay.Destination($"CONNECT {cdn}:443 HTTP/1.1")==cdn,"video authority");
+foreach(string host in new[]{"127.0.0.1:443","notgooglevideo.com:443",cdn+":80",cdn+".example.org:443","other@"+cdn+":443","youtube.com:443"})
+    Check(VideoRelay.Destination($"CONNECT {host} HTTP/1.1")==null,"reject "+host);
+foreach (string ip in new[]{"127.0.0.1","169.254.169.254","10.0.0.1","192.168.1.1","::1","fc00::1","::ffff:127.0.0.1","fe80::1"})
+    Check(!VideoRelay.PublicAddress(IPAddress.Parse(ip)), "private endpoint "+ip);
+var health=new VideoHealth();
+Check(health.Stall(cdn,1)==false&&health.Skip(cdn,2)&&!health.Skip(cdn,3),"skip immediate retry once");
+Check(health.Stall(cdn,5000)==true&&health.Skip(cdn,6000)&&!health.Skip("other",6001),"single host cooldown");
+Check(health.Stall("alternative",7000)==null&&health.Stall(cdn,8500)==null,"never interrupt fallback");
+Check(!health.Skip(cdn,50001),"automatic expiry");
+health.Stall(cdn,51000);health.Success(cdn,51010,51020);Check(health.Stall(cdn,51500)==false,"reset after recovery");
+var watch=new VideoStart();
+Check(!watch.Send(2000)&&!watch.Expire(),"preconnect safe");
+Check(!watch.Receive(4300)&&!watch.Send(80)&&watch.Send(1900)&&!watch.Send(1900),"arm only once");
+Check(watch.Receive(12000)&&!watch.Expire(),"protect established playback");
+var stuck=new VideoStart();stuck.Receive(3300);stuck.Send(3000);
+Check(stuck.Expire()&&!stuck.Expire(),"expire stalled startup once");
+Check(!stuck.Done && !stuck.Send(3000), "late fallback is monitored but not rearmed");
+Check(stuck.Receive(12500) && stuck.Done, "late stream clears startup deadline");
+Check(!stuck.Expire() && !stuck.Receive(50000), "stream completes once");
+bool raceSafe = true;
+for (int pass=0; pass<100; pass++)
+{
+    var edge = new VideoStart();
+    edge.Receive(3900);
+    edge.Send(3100);
+    bool streaming = false;
+    Parallel.Invoke(() => edge.Expire(), () => streaming=edge.Receive(20000));
+    raceSafe &= streaming && edge.Done && !edge.Expire();
+}
+Check(raceSafe, "race between timer and first chunk");
+Check(VideoStart.Budget(12,21)==1000 && VideoStart.Budget(15,570)==2980 && VideoStart.Budget(10,-1)==3000,"handshake-aware startup");
+var learned=new VideoHealth();
+learned.Stall("first",100);
+learned.Success("unrelated",50,200);
+Check(!learned.Skip("first",1250),"ignore pre-existing stream");
+learned.Success("second",1300,1450);
+Check(learned.Skip("first",1600)&&!learned.Skip("second",1600),"recent fallback");
+Check(!learned.Skip("first",1700),"bounded skips");
+learned.Success("second",1400,2250);
+Check(!learned.Skip("first",2400),"no extending cooldown");
+Check(learned.Stall("third",5300,4800)==null,"late retry timer stays protected");
+Check(learned.Stall("third",6300,5300)==false,"new slow server after successful fallback");
+Check(VideoStart.Budget(400,1100)==5000 && VideoStart.Budget(90,200)==1500,"slow links get more time");
+var backup=new VideoHealth();
+backup.Stall("a",900);
+Check(backup.Stall("b",2400,950)==null,"backup protected");
+Check(!backup.Skip("b",5800)&&backup.Stall("b",5800)==null,"never exclude the alternate");
+Check(backup.Stall("b",32000,30900)==false,"fallback protection expires");
+Check(!AiRouting.Script(["chatgpt.com"],8080).Contains("googlevideo"),"no video when stopped");
+Check(AiRouting.Script(["chatgpt.com"],8080,9090).Contains("9090; DIRECT"),"video fallback");
+using(var relay = new VideoRelay(_=>{}))
+using(var local = new TcpClient())
+using(var limit = new CancellationTokenSource(3000))
+{
+    await local.ConnectAsync(IPAddress.Loopback,relay.Port,limit.Token);
+    var pipe = local.GetStream();
+    await pipe.WriteAsync("CONNECT example.org:443 HTTP/1.1\r\n\r\n"u8.ToArray(),limit.Token);
+    byte[] prefix = new byte[12];
+    await pipe.ReadExactlyAsync(prefix,limit.Token);
+    Check(Encoding.ASCII.GetString(prefix)=="HTTP/1.1 502","reject non video");
+}
+using var socket=new ClientWebSocket();
+var result=await TelegramWsProxy.RaceAsync(3,(i,_)=>Task.FromResult<ClientWebSocket?>(i==1?socket:null),default);
+Check(result.Socket==socket && result.Index==1,"WS winner");
+var address=IPAddress.Parse("192.0.2.1");
+var routes=TelegramWsProxy.Routes(2,[address,address],(address,"web.telegram.org"));
+Check(routes[0].Ip.Equals(address)&&routes.Distinct().Count()==routes.Length,"route priority");
+using(var stop=new CancellationTokenSource())
+{
+    stop.Cancel();
+    try {await TelegramWsProxy.RaceAsync(1,(_,_)=>Task.FromResult<ClientWebSocket?>(null),stop.Token);throw new Exception("cancel");}
+    catch(OperationCanceledException){passed++;}
+}
+// Drive only the SOCKS greeting over an ephemeral loopback port. No external connection.
+using (var bridge = new TelegramWsProxy())
+using (var listener = new TcpListener(IPAddress.Loopback, 0))
+using (var limit = new CancellationTokenSource(5000))
+{
+    listener.Start();
+    var handle = typeof(TelegramWsProxy).GetMethod("HandleClientAsync", BindingFlags.NonPublic|BindingFlags.Instance)!;
+    foreach (byte method in new byte[]{ 0, 2 })
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint, limit.Token);
+        var accepted = await listener.AcceptTcpClientAsync(limit.Token);
+        var session = (Task)handle.Invoke(bridge, new object[]{accepted,limit.Token})!;
+        using var stream = client.GetStream();
+        await stream.WriteAsync(new byte[]{5,1,method},limit.Token);
+        var reply = new byte[2];
+        await stream.ReadExactlyAsync(reply,limit.Token);
+        Check(reply[0]==5 && reply[1]==(method==0 ? 0 : 255),"SOCKS negotiation");
+        client.Close();
+        await session.WaitAsync(limit.Token);
+    }
+}
+MigrationChecks.Run(Check);
+string root=Directory.CreateTempSubdirectory("ZapretUI-check-").FullName;
+try
+{
+    var file=Path.Combine(root,"synthetic-hosts");
+    foreach(string text in new[]{"","plain","a\nb\n","a\r\nb\r\n","\uFEFF# комментарий\r\nlocalhost\n\n","# test\r\n\r\n"})
+    {
+        File.WriteAllText(file,text);
+        var original=File.ReadAllBytes(file);
+        Check(AiDesktop.Apply(true,file),"add desktop hosts");
+        var active=File.ReadAllBytes(file);
+        AiDesktop.Apply(true,file);
+        Check(active.SequenceEqual(File.ReadAllBytes(file)),"desktop hosts idempotent");
+        AiDesktop.Apply(false,file);
+        Check(File.ReadAllBytes(file).SequenceEqual(original),"desktop hosts roundtrip");
+    }
+    File.WriteAllText(file,"# ZapretUI OpenAI desktop v1 BEGIN\nother");
+    Reject(()=>AiDesktop.Apply(false,file),"broken marker");
+    File.WriteAllText(file,"192.0.2.1 chatgpt.com");
+    Reject(()=>AiDesktop.Apply(true,file),"existing host");
+    string key="trojan://demo@one.invalid:443#First";
+    string second="trojan://demo@two.invalid:443#Second";
+    var url=AiSubscription.Address("https://example.invalid/list#note");
+    Check(url.Fragment=="","fragment");
+    Reject(()=>AiSubscription.Address("http://example.invalid/"),"plain HTTP");
+    Reject(()=>AiSubscription.Address("https://localhost/a"),"local");
+    var encoded=Convert.ToBase64String(Encoding.UTF8.GetBytes(key));
+    Check(AiSubscription.Decode(encoded)==key,"base64");
+    Check(AiSubscription.Decode(JsonSerializer.Serialize(new[]{key}))==key,"JSON");
+    Check(await AiSubscription.LoadAsync(url,default,new FakeHandler(encoded))==key,"mock subscription");
+    Reject(()=>AiServices.Parse("trojan://demo@example.invalid:443?allowInsecure=true"),"TLS policy");
+    var vless="vless://11111111-2222-4333-8444-555555555555@vpn.example:443?security=tls&type=ws";
+    Check(AiServices.Parse(vless).Protocol=="VLESS","VLESS TLS");
+    Check(AiServices.Parse("ss://"+Convert.ToBase64String(Encoding.UTF8.GetBytes("aes-256-gcm:demo"))+"@example.invalid:443").Protocol=="Shadowsocks","SS");
+    Reject(()=>AiServices.Parse(vless+"&allowInsecure=true"),"TLS disabled");
+    Check(AiSubscription.Decode(JsonSerializer.Serialize(new{links=new[]{key,second}}))==key+"\n"+second,"JSON list");
+    var db=Path.Combine(root,"profiles");
+    var profiles=new AiProfiles(db);
+    profiles.Import(key);
+    var snapshot=File.ReadAllBytes(db);
+    Check(!Encoding.UTF8.GetString(snapshot).Contains(key),"protected storage");
+    profiles.Import(key);
+    Check(snapshot.SequenceEqual(File.ReadAllBytes(db)),"no redundant profile write");
+    var stale=new AiProfiles(db);
+    profiles.Sync(url,second);
+    Reject(()=>stale.Import(second),"stale writer");
+    Reject(()=>profiles.Sync(url,"invalid"),"bad feed");
+    Check(new AiProfiles(db).Entries.Count==2,"failed import preserved profiles");
+    profiles.RemoveFeed(profiles.SelectedSource);
+    Check(profiles.Entries.Single().Key==key && profiles.Selected==0,"feed removal");
+    var auto = new AiProfiles(Path.Combine(root,"auto-feeds"));
+    auto.Sync(url,key);
+    var firstFeed=auto.CurrentFeed!;
+    var secondUrl=AiSubscription.Address("https://two.invalid/feed");
+    auto.Sync(secondUrl,second);
+    var secondFeed=auto.CurrentFeed!;
+    Check(auto.DueFeeds(0,DateTimeOffset.UtcNow.AddDays(20)).Length==0,"refresh disabled");
+    Check(auto.DueFeeds(1,firstFeed.Updated.AddMinutes(59)).Length==0,"hourly wait");
+    Check(auto.DueFeeds(1,secondFeed.Updated.AddHours(1)).Length==2,"hourly eligible");
+    Check(auto.DueFeeds(24,secondFeed.Updated.AddHours(23)).Length==0,"daily wait");
+    Check(auto.DueFeeds(24,secondFeed.Updated.AddHours(24)).Length==2,"daily eligible");
+    Check(auto.TryRefresh(firstFeed,second+"\n"+key) && auto.SelectedSource==secondFeed.Id,"keep other selection");
+    Check(!auto.TryRefresh(firstFeed,key),"ignore superseded download");
+    Reject(()=>auto.TryRefresh(secondFeed,"invalid"),"bad background response");
+    Reject(()=>auto.TryRefresh(secondFeed,key),"missing selected server");
+    Check(auto.Entries[auto.Selected].Key==second,"keep selected on failure");
+    Check(auto.TryRefresh(secondFeed,key+"\n"+second) && auto.Entries[auto.Selected].Key==second,"selected server moved");
+    var deleted=auto.CurrentFeed!;
+    auto.RemoveFeed(deleted.Id);
+    Check(!auto.TryRefresh(deleted,second),"ignore deleted download");
+    using var job=new JobObject();
+    var info=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false,CreateNoWindow=true};
+    if(Path.GetFileNameWithoutExtension(info.FileName)=="dotnet")info.ArgumentList.Add(typeof(Program).Assembly.Location);
+    info.ArgumentList.Add("--wait-for-job");
+    using var child=Process.Start(info)!;
+    Check(job.AddProcess(child.Handle),"assign job");
+    job.Dispose();
+    Check(child.WaitForExit(3000),"kill on release");
+}
+finally
+{
+    foreach (var name in new[]{"synthetic-hosts","profiles","profiles.lock","auto-feeds","auto-feeds.lock"})File.Delete(Path.Combine(root,name));
+    Directory.Delete(root);
+}
+LanguageChecks.Run(Check);
+RouteChecks.Run(Check);
+await UpdateChecks.Run(Check,args);
+Console.WriteLine($"PASS: {passed} checks");
+sealed class FakeHandler(string body):HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(body)});
+}
+
+sealed class SequenceHandler(HttpResponseMessage[] responses):HttpMessageHandler
+{
+    private int _i;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct) =>
+        Task.FromResult(responses[_i++]);
+}
+
