@@ -1,0 +1,10 @@
+• Обновлён значок ZapretUI в меню «Пуск» и поиске Windows.
+• Кнопка вверху окна появляется только при наличии новой версии. Если включена автопроверка, ZapretUI сразу ищет новую версию и при сетевой ошибке повторяет запрос через 30 секунд.
+• В настройках появился раздел «О программе» с номером установленной версии.
+• Лицензию MIT, список сторонних компонентов и тексты лицензий можно посмотреть без интернета. Документы включены в установщик.
+
+English
+• Updated the ZapretUI icon in the Start menu and Windows Search.
+• The update button appears only when a newer version is available. When automatic checks are enabled, ZapretUI checks immediately and retries after 30 seconds if the network request fails.
+• Settings → About now shows the installed version.
+• The MIT license, third-party notices and license texts are included in the installer and available offline.

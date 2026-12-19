@@ -1,0 +1,253 @@
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace ZapretUI.Services;
+
+// Only a local, read-only PAC endpoint. No keys or user data in the script.
+internal sealed class AiRouting : IDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly string _path = "/zapretui-" + Guid.NewGuid().ToString("N") + ".pac";
+    private readonly byte[] _response;
+    internal string Url { get; }
+
+    internal static string Script(string[] domains, int port, int videoPort = 0, string[]? exclusions = null) =>
+        "function FindProxyForURL(url,host){host=host.toLowerCase().replace(/\\.$/,'');" +
+        "if(!/^(https|wss):/i.test(url))return 'DIRECT';" +
+        (videoPort == 0 ? "" :
+            "if(/^https:/i.test(url)&&/" + VideoRelay.Pattern + "/.test(host)){" +
+            "var x=" + JsonSerializer.Serialize(exclusions ?? []) + ";" +
+            "for(var j=0;j<x.length;j++)if(host===x[j]||dnsDomainIs(host,'.'+x[j]))return 'DIRECT';" +
+            "return 'PROXY 127.0.0.1:" + videoPort + "; DIRECT';}") +
+        "var d=" + JsonSerializer.Serialize(domains) +
+        ";for(var i=0;i<d.length;i++){if(host===d[i]||dnsDomainIs(host,'.'+d[i]))return 'PROXY 127.0.0.1:" +
+        port + "';}return 'DIRECT';}";
+
+    public AiRouting(string[] domains, int port, int videoPort = 0, string[]? exclusions = null)
+    {
+        string script = Script(domains, port, videoPort, exclusions);
+        _response = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig\r\n" +
+            $"Cache-Control: no-store\r\nContent-Length: {script.Length}\r\nConnection: close\r\n\r\n{script}");
+        _listener.ExclusiveAddressUse = true;
+        try { _listener.Start(8); }
+        catch { _listener.Dispose(); _stop.Dispose(); throw; }
+        Url = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}{_path}";
+        _ = Serve(_stop.Token);
+    }
+
+    private async Task Serve(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                _ = Reply(client, ct);
+            }
+            catch (Exception) when (ct.IsCancellationRequested) { return; }
+            catch (SocketException)
+            {
+                try { await Task.Delay(150, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+    }
+
+    private async Task Reply(TcpClient client, CancellationToken ct)
+    {
+        using (client)
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            timeout.CancelAfter(2500);
+            try
+            {
+                var stream = client.GetStream();
+                byte[] buf = new byte[8192];
+                int n = 0;
+                while (n < buf.Length)
+                {
+                    int read = await stream.ReadAsync(buf.AsMemory(n), timeout.Token);
+                    if (read == 0) return;
+                    n += read;
+                    if (buf.AsSpan(0,n).IndexOf("\r\n\r\n"u8) < 0) continue;
+                    if (Encoding.ASCII.GetString(buf,0,n).StartsWith($"GET {_path} HTTP/1.", StringComparison.Ordinal))
+                        await stream.WriteAsync(_response, timeout.Token);
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException) { }
+        }
+    }
+
+    private static readonly string StateFile = UserDataPaths.Route;
+    private sealed record Backup(string Url, int Flags, string? Previous = null, string? InactiveUrl = null);
+    private Backup? _backup;
+
+    public void Enable(AiRouting? previous = null)
+    {
+        if (previous == null) Recover();
+        var old = Read();
+        if (previous == null
+            ? (old.Flags & ~9) != 0
+            : previous._backup == null || old.Url != previous.Url || old.Flags != 5)
+            throw new AiServices.ConfigError(Conflict(old.Flags));
+        Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
+        var backup = new Backup(Url, previous?._backup?.Flags ?? old.Flags, previous?.Url,
+            previous == null ? old.Url : previous._backup!.InactiveUrl);
+        string tmp = StateFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(file, backup);
+                file.Flush(true);
+            }
+            File.Move(tmp, StateFile, overwrite: previous != null);
+        }
+        finally { File.Delete(tmp); }
+        try
+        {
+            Set(5, Url);
+            var current = Read();
+            if (current.Url != Url || (current.Flags & 4) == 0) throw new IOException("PAC");
+        }
+        catch
+        {
+            if (Read().Url == Url) Set(old.Flags, old.Url);
+            if (previous == null && Read().Url != Url) File.Delete(StateFile);
+            throw;
+        }
+        _backup = backup;
+        if (previous != null) previous._backup = null;
+    }
+
+    private static string Conflict(int flags) => (flags & 2) != 0
+        ? UiText.Get("В Windows включён ручной прокси. Проверьте «Параметры → Сеть и Интернет → Прокси-сервер».")
+        : (flags & 4) != 0
+            ? UiText.Get("В Windows включён другой сценарий прокси. Проверьте «Сеть и Интернет → Прокси-сервер → Использовать сценарий настройки».")
+            : UiText.Get("Настройки сети изменились. Отключите и снова подключите AI Services.");
+
+    private static bool OwnUrl(string? url, out int port)
+    {
+        port = 0;
+        if (url == null) return false;
+        var match = Regex.Match(url, @"\Ahttp://127\.0\.0\.1:([1-9][0-9]{0,4})/zapretui-[0-9a-f]{32}\.pac\z");
+        return match.Success && int.TryParse(match.Groups[1].Value, out port) && port <= 65535;
+    }
+
+    private static bool Listening(int port) =>
+        System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
+            .Any(ep => ep.Port == port && (ep.Address.Equals(IPAddress.Loopback) ||
+                ep.Address.Equals(IPAddress.Any) || ep.Address.Equals(IPAddress.IPv6Any)));
+
+    // Called under the AI mutex, before starting either local proxy.
+    public static bool Recover() => RecoverState(StateFile, Read, Set, Listening);
+
+    internal static bool RecoverState(string path, Func<(int Flags,string Url)> read,
+        Action<int,string> set, Func<int,bool> listening)
+    {
+        Backup? backup = null;
+        bool exists = File.Exists(path);
+        if (exists)
+        {
+            try { backup = JsonSerializer.Deserialize<Backup>(File.ReadAllText(path)); }
+            catch (JsonException) { /* Interrupted or damaged backup. Never apply its contents. */ }
+            if (backup != null && ((backup.Flags & ~9) != 0 || !OwnUrl(backup.Url, out _) ||
+                (backup.Previous != null && !OwnUrl(backup.Previous, out _)))) backup = null;
+        }
+        var current = read();
+        if (!OwnUrl(current.Url, out int port))
+        {
+            if (exists) File.Delete(path);
+            return false;
+        }
+        if (listening(port))
+            throw new AiServices.ConfigError(UiText.Get("Локальный прокси ZapretUI ещё работает. Закройте второй экземпляр программы и повторите подключение."));
+
+        bool matched = backup != null && (current.Url == backup.Url || current.Url == backup.Previous);
+        // With no backup, remove only our PAC bit. Keep manual proxy and auto-detect as found.
+        int flags = matched && current.Flags == 5 ? backup!.Flags : WithoutPac(current.Flags);
+        string url = matched && current.Flags == 5 ? backup!.InactiveUrl ?? "" : "";
+        if (read() != current) throw new AiServices.ConfigError(UiText.Get("Параметры прокси изменились. Повторите подключение."));
+        set(flags, url);
+        if (read().Url == current.Url) throw new IOException(UiText.Get("Windows не отключила старый сценарий ZapretUI."));
+        if (exists) File.Delete(path);
+        return true;
+    }
+
+    private static int WithoutPac(int flags) => (flags & ~4) == 0 ? 1 : flags & ~4;
+
+    private static void Restore(Backup backup)
+    {
+        var curr = Read();
+        if (curr.Url == backup.Url)
+        {
+            Set(curr.Flags == 5 ? backup.Flags : WithoutPac(curr.Flags),
+                curr.Flags == 5 ? backup.InactiveUrl ?? "" : "");
+            if (Read().Url == backup.Url) throw new IOException();
+        }
+        File.Delete(StateFile);
+    }
+
+    public void Dispose()
+    {
+        try { if (_backup != null) Restore(_backup); }
+        finally { _stop.Cancel(); _listener.Dispose(); _stop.Dispose(); }
+    }
+
+    // WinINet INTERNET_PER_CONN_OPTION_LISTW on Windows x64.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Option { public int Kind; public nint Value; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Options { public int Size; public nint Name; public int Count, Error; public nint Items; }
+    [DllImport("wininet.dll", EntryPoint="InternetQueryOptionW", SetLastError=true)]
+    private static extern bool Query(nint h, int opt, ref Options list, ref int size);
+    [DllImport("wininet.dll", EntryPoint="InternetSetOptionW", SetLastError=true)]
+    private static extern bool Apply(nint h, int opt, ref Options list, int size);
+    [DllImport("wininet.dll", EntryPoint="InternetSetOptionW")]
+    private static extern bool Notify(nint h, int opt, nint data, int size);
+    [DllImport("kernel32.dll")]
+    private static extern nint GlobalFree(nint p);
+
+    private static Options List(nint ptr) => new() { Size = Marshal.SizeOf<Options>(), Count = 2, Items = ptr };
+
+    private static (int Flags, string Url) Read()
+    {
+        if (!Environment.Is64BitProcess) throw new PlatformNotSupportedException();
+        var items = new Option[] { new() { Kind=10 }, new() { Kind=4 } };
+        var pin = GCHandle.Alloc(items, GCHandleType.Pinned);
+        try
+        {
+            var list = List(pin.AddrOfPinnedObject());
+            int size = list.Size;
+            if (!Query(0,75,ref list,ref size)) throw new IOException();
+            return ((int)items[0].Value, Marshal.PtrToStringUni(items[1].Value) ?? "");
+        }
+        finally { if (items[1].Value != 0) GlobalFree(items[1].Value); pin.Free(); }
+    }
+
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode)]
+    private static extern nint Broadcast(nint handle, uint message, nint wParam, string section,
+        uint flags, uint timeout, out nint result);
+
+    private static void Set(int flags, string url)
+    {
+        var items = new Option[] { new() { Kind=1, Value=flags }, new() { Kind=4, Value=Marshal.StringToHGlobalUni(url) } };
+        var pin = GCHandle.Alloc(items, GCHandleType.Pinned);
+        try
+        {
+            var list = List(pin.AddrOfPinnedObject());
+            if (!Apply(0,75,ref list,list.Size)) throw new IOException();
+            Notify(0,39,0,0);
+            Notify(0,37,0,0);
+            Broadcast(0xffff, 0x001A, 0, @"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 2, 100, out _);
+        }
+        finally { pin.Free(); Marshal.FreeHGlobal(items[1].Value); }
+    }
+}

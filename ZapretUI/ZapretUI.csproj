@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+        <Version>1.0.3</Version>
+        <Authors>1wyler1</Authors>
+        <Company>1wyler1</Company>
+        <Copyright>© 2026 1wyler1</Copyright>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <UseWPF>true</UseWPF>
+        <!-- Let the installer compress the bundle. Keep assemblies memory-mappable at runtime. -->
+        <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+        <UseWindowsForms>true</UseWindowsForms>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Include="core\**\*" Exclude="core\**\*-user.txt;core\**\*.backup">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+            <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup>
+      <Using Remove="System.Windows.Forms" />
+      <Using Remove="System.Drawing" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Resource Include="Assets\ai\*.png" />
+        <Resource Include="Assets\ai\twemoji.dat" />
+        <None Update="Assets\ai\credits.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <Resource Include="Assets\app.ico" />
+        <EmbeddedResource Include="Changes-*.txt" />
+        <Content Include="../LICENSE;../THIRD_PARTY_NOTICES.md;../THIRD_PARTY_LICENSES.txt"
+                 Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+                 CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SourceDir Condition="'$(SourceDir)' == ''">../ZapretUI</SourceDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(SourceDir)/Services/*.cs" />
+  </ItemGroup>
+</Project>

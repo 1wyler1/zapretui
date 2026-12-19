@@ -1,0 +1,10 @@
+/EngineSource/** -text
+/ZapretUI/core/** -text
+/ZapretUI/Assets/** -text
+*.ps1 text eol=lf
+*.cs text eol=lf
+*.xaml text eol=lf
+*.iss text eol=lf
+*.csproj text eol=lf
+*.slnx text eol=lf
+/.github/** text eol=lf
