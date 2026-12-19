@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="660" viewBox="0 0 980 660">
+<defs>
+<radialGradient id="space" cx=".28" cy=".5" r=".72"><stop stop-color="#6b2937"/><stop offset=".48" stop-color="#361823"/><stop offset="1" stop-color="#180f13"/></radialGradient>
+<linearGradient id="arc" gradientUnits="userSpaceOnUse" x1="338" x2="556"><stop stop-color="#ef507a"/><stop offset="1" stop-color="#ffab81"/></linearGradient>
+<linearGradient id="core" x2=".4" y2="1"><stop stop-color="#ffbe92"/><stop offset=".55" stop-color="#ff9779"/><stop offset="1" stop-color="#ef507a"/></linearGradient>
+<pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.25" fill="#ffb198" opacity=".19"/></pattern>
+<filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="9"/></filter>
+</defs>
+<rect width="980" height="660" fill="url(#space)"/><rect width="980" height="660" fill="url(#grid)"/>
+<g font-family="Segoe UI,Arial,sans-serif" fill="#fff3ef">
+<g transform="translate(224 330)" fill="none" stroke="#ff9779">
+<circle r="294" opacity=".1"/><circle r="233" opacity=".18"/><circle r="174" opacity=".34" stroke-dasharray="2 8" stroke-width="3"/><circle r="151" opacity=".4"/>
+</g>
+<path d="M338 330 C448 330 433 106 556 106" stroke="url(#arc)" stroke-width="3" fill="none"/>
+ <circle cx="441.25" cy="218" r="12" filter="url(#glow)" fill="#ff705f"/><circle cx="441.25" cy="218" r="4" fill="#ffe1ce"/>
+ <g transform="translate(556 106)"><rect y="-43" width="365" height="86" rx="17" fill="#301c23" stroke="#663640"/>
+ <circle r="6" fill="#ffac84"/><text x="27" y="10" font-size="29" font-weight="600">YouTube</text>
+ <rect x="272" y="-25" width="71" height="50" rx="10" fill="#553039"/><text x="307" y="9" text-anchor="middle" fill="#ffae92" font-size="26" font-weight="700">V4</text></g>
+<path d="M338 330 C448 330 433 218 556 218" stroke="url(#arc)" stroke-width="3" fill="none"/>
+ <circle cx="441.25" cy="274" r="12" filter="url(#glow)" fill="#ff705f"/><circle cx="441.25" cy="274" r="4" fill="#ffe1ce"/>
+ <g transform="translate(556 218)"><rect y="-43" width="365" height="86" rx="17" fill="#301c23" stroke="#663640"/>
+ <circle r="6" fill="#ffac84"/><text x="27" y="10" font-size="29" font-weight="600">Превью YT</text>
+ <rect x="272" y="-25" width="71" height="50" rx="10" fill="#553039"/><text x="307" y="9" text-anchor="middle" fill="#ffae92" font-size="26" font-weight="700">V1</text></g>
+<path d="M338 330 C448 330 433 330 556 330" stroke="url(#arc)" stroke-width="3" fill="none"/>
+ <circle cx="441.25" cy="330" r="12" filter="url(#glow)" fill="#ff705f"/><circle cx="441.25" cy="330" r="4" fill="#ffe1ce"/>
+ <g transform="translate(556 330)"><rect y="-43" width="365" height="86" rx="17" fill="#301c23" stroke="#663640"/>
+ <circle r="6" fill="#ffac84"/><text x="27" y="10" font-size="29" font-weight="600">Discord</text>
+ <rect x="272" y="-25" width="71" height="50" rx="10" fill="#553039"/><text x="307" y="9" text-anchor="middle" fill="#ffae92" font-size="26" font-weight="700">V6</text></g>
+<path d="M338 330 C448 330 433 442 556 442" stroke="url(#arc)" stroke-width="3" fill="none"/>
+ <circle cx="441.25" cy="386" r="12" filter="url(#glow)" fill="#ff705f"/><circle cx="441.25" cy="386" r="4" fill="#ffe1ce"/>
+ <g transform="translate(556 442)"><rect y="-43" width="365" height="86" rx="17" fill="#301c23" stroke="#663640"/>
+ <circle r="6" fill="#ffac84"/><text x="27" y="10" font-size="29" font-weight="600">Файлы Discord</text>
+ <rect x="272" y="-25" width="71" height="50" rx="10" fill="#553039"/><text x="307" y="9" text-anchor="middle" fill="#ffae92" font-size="26" font-weight="700">V6</text></g>
+<path d="M338 330 C448 330 433 554 556 554" stroke="url(#arc)" stroke-width="3" fill="none"/>
+ <circle cx="441.25" cy="442" r="12" filter="url(#glow)" fill="#ff705f"/><circle cx="441.25" cy="442" r="4" fill="#ffe1ce"/>
+ <g transform="translate(556 554)"><rect y="-43" width="365" height="86" rx="17" fill="#301c23" stroke="#663640"/>
+ <circle r="6" fill="#ffac84"/><text x="27" y="10" font-size="29" font-weight="600">X</text>
+ <rect x="272" y="-25" width="71" height="50" rx="10" fill="#553039"/><text x="307" y="9" text-anchor="middle" fill="#ffae92" font-size="26" font-weight="700">V5</text></g>
+<g text-anchor="middle" transform="translate(224 330)">
+<circle r="121" fill="#ff755f" opacity=".54" filter="url(#glow)"/><circle r="121" fill="#29131c" stroke="url(#core)" stroke-width="4"/>
+<text y="10" font-size="88" font-weight="700" fill="url(#core)">A1</text><text y="57" font-size="29" font-weight="600">Adaptive</text></g>
+<text x="739" y="630" font-size="21" fill="#cc9fa5" text-anchor="middle">Пример подбора</text></g></svg>
