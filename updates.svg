@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="660" viewBox="0 0 980 660">
+<defs>
+ <radialGradient id="space"><stop stop-color="#682c36"/><stop offset=".58" stop-color="#361924"/><stop offset="1" stop-color="#180f13"/></radialGradient>
+ <linearGradient id="arc"><stop stop-color="#ef507a" stop-opacity=".06"/><stop offset=".65" stop-color="#ff7977"/><stop offset="1" stop-color="#ffc7ac"/></linearGradient>
+ <linearGradient id="mint" x2=".3" y2="1"><stop stop-color="#ffe2c9"/><stop offset=".55" stop-color="#ff9779"/><stop offset="1" stop-color="#ef507a"/></linearGradient>
+ <filter id="glow" x="-70%" y="-70%" width="240%" height="240%"><feGaussianBlur stdDeviation="15"/></filter>
+ <g id="half" stroke="url(#arc)" stroke-width="8" stroke-linecap="round" fill="none"><path d="M-194 -10A195 195 0 0 1 171 -94"/><path stroke="#ffc7ac" stroke-linejoin="round" d="M132 -104L171 -94 181 -133"/></g>
+ <g id="symbol"><use href="#half"/><use href="#half" transform="rotate(180)"/><path transform="scale(5) translate(-20 -16)" fill="url(#mint)" d="M0 9 40 1 17 23 40 21 0 31 23 9Z"/></g>
+ <pattern id="dust" width="158" height="171" patternUnits="userSpaceOnUse"><path stroke="#ffcab5" stroke-linecap="round" stroke-width="2" d="M12 17h.1M104 33h.1M77 152h.1M54 97h.1M148 115h.1"/></pattern>
+</defs>
+<rect width="980" height="660" fill="url(#space)"/>
+<rect width="980" height="660" fill="url(#dust)" opacity=".22"/>
+<g transform="translate(490 330)">
+ <g fill="none" stroke="#ff907f" stroke-opacity=".18"><circle r="256"/><circle r="266" stroke-dasharray="1 9" stroke-width="5"/><circle r="334" opacity=".46"/><ellipse rx="560" ry="128" transform="rotate(-21)"/><ellipse rx="565" ry="147" transform="rotate(-24)" opacity=".52"/></g>
+ <g fill="#ffcbac"><circle cx="256" r="4"/><circle cx="-256" r="4"/><circle cy="-256" r="3"/><circle cy="256" r="3"/></g>
+ <use href="#symbol" filter="url(#glow)" opacity=".55"/><use href="#symbol"/>
+</g>
+</svg>
