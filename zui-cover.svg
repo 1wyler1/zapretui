@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
+<defs>
+<radialGradient id="sky" cx="73%" cy="57%" r="62%"><stop stop-color="#773839"/><stop offset=".54" stop-color="#391e27"/><stop offset="1" stop-color="#19151b"/></radialGradient>
+<linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffd097"/><stop offset=".48" stop-color="#ff866c"/><stop offset="1" stop-color="#ef4169" stop-opacity=".04"/></linearGradient>
+<linearGradient id="wave"><stop stop-color="#ee637c" stop-opacity="0"/><stop offset=".3" stop-color="#f55c79"/><stop offset=".6" stop-color="#ffb987"/><stop offset="1" stop-color="#ff6c80"/></linearGradient>
+<radialGradient id="spark"><stop stop-color="#ffedd1"/><stop offset=".2" stop-color="#ff9975" stop-opacity=".9"/><stop offset="1" stop-color="#ff7265" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1280" height="320" rx="26" fill="url(#sky)"/>
+<circle cx="938" cy="158" r="115" fill="url(#sun)"/>
+<circle cx="938" cy="158" r="137" fill="none" stroke="#ffb498" opacity=".14"/><circle cx="938" cy="158" r="161" fill="none" stroke="#ffb498" opacity=".14"/><circle cx="938" cy="158" r="190" fill="none" stroke="#ffb498" opacity=".14"/>
+<path d="M 390 176 C 565 195 643 52 818 145 S 1100 285 1320 65" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 196.6 643 64 818 147 S 1100 270 1320 72" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 198.2 643 76 818 149 S 1100 255 1320 79" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 199.8 643 88 818 151 S 1100 240 1320 86" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 201.4 643 100 818 153 S 1100 225 1320 93" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 203 643 112 818 155 S 1100 210 1320 100" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 204.6 643 124 818 157 S 1100 195 1320 107" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 206.2 643 136 818 159 S 1100 180 1320 114" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 207.8 643 148 818 161 S 1100 165 1320 121" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 209.4 643 160 818 163 S 1100 150 1320 128" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 211 643 172 818 165 S 1100 135 1320 135" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 212.6 643 184 818 167 S 1100 120 1320 142" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 214.2 643 196 818 169 S 1100 105 1320 149" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 215.8 643 208 818 171 S 1100 90 1320 156" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 217.4 643 220 818 173 S 1100 75 1320 163" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 219 643 232 818 175 S 1100 60 1320 170" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 220.6 643 244 818 177 S 1100 45 1320 177" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 222.2 643 256 818 179 S 1100 30 1320 184" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 223.8 643 268 818 181 S 1100 15 1320 191" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 225.4 643 280 818 183 S 1100 0 1320 198" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 227 643 292 818 185 S 1100 -15 1320 205" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 228.6 643 304 818 187 S 1100 -30 1320 212" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 230.2 643 316 818 189 S 1100 -45 1320 219" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 231.8 643 328 818 191 S 1100 -60 1320 226" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<path d="M 390 176 C 565 233.4 643 340 818 193 S 1100 -75 1320 233" fill="none" stroke="url(#wave)" stroke-width="1.25" opacity=".64"/>
+<g><circle r="21" fill="url(#spark)"/><circle r="3" fill="#fff3cd"/><animateMotion dur="7s" begin="-2s" repeatCount="indefinite" path="M 390 176 C 565 198.2 643 76 818 149 S 1100 255 1320 79"/></g><g><circle r="21" fill="url(#spark)"/><circle r="3" fill="#fff3cd"/><animateMotion dur="8s" begin="-3.55s" repeatCount="indefinite" path="M 390 176 C 565 209.4 643 160 818 163 S 1100 150 1320 128"/></g><g><circle r="21" fill="url(#spark)"/><circle r="3" fill="#fff3cd"/><animateMotion dur="9s" begin="-5.1s" repeatCount="indefinite" path="M 390 176 C 565 220.6 643 244 818 177 S 1100 45 1320 177"/></g><g><circle r="21" fill="url(#spark)"/><circle r="3" fill="#fff3cd"/><animateMotion dur="10s" begin="-6.65s" repeatCount="indefinite" path="M 390 176 C 565 230.2 643 316 818 189 S 1100 -45 1320 219"/></g>
+<path transform="translate(68 88) scale(2.42)" fill="#ff8e78" d="M0 9 40 1 17 23 40 21 0 31 23 9Z"/>
+<text x="164" y="160" fill="#fff7f4" font-family="Segoe UI,Arial,sans-serif" font-weight="700" font-size="94" letter-spacing="-4">apretUI</text>
+<text x="75" y="224" fill="#ffd7cc" font-family="Segoe UI,Arial,sans-serif" font-size="29">Подбор стратегий для вашей сети</text></svg>
