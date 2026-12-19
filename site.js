@@ -159,7 +159,7 @@ const copy=tour.querySelectorAll('article'),segments=tour.querySelectorAll('.tra
 const modal=document.querySelector('dialog'),root=document.documentElement;
 const steps=tabs.length-1+.4;
 tour.style.setProperty('--steps',steps);
-const accents=['255,151,121','255,157,138','255,132,155','255,180,132','255,125,124'];
+const accents=['255,151,121','255,151,121','255,157,138','255,132,155','255,180,132','255,125,124'];
 let index=0,step=1,pinned=false,animated=false,topOffset=0,wide=false;
 let originX=0,originY=0,ratio=1,pending=false;
 
