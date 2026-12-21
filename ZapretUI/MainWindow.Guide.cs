@@ -208,7 +208,9 @@ public partial class MainWindow
         var lesson = chapter.Steps[_step];
         if (chapter.Tab == RightTab.Settings)
         {
-            _savedSection ??= LookChoice.IsChecked == true ? LookChoice :
+            _savedSection ??= HealthChoice.IsChecked == true ? HealthChoice :
+                AboutChoice.IsChecked == true ? AboutChoice : UpdatesChoice.IsChecked == true ? UpdatesChoice :
+                LookChoice.IsChecked == true ? LookChoice :
                 SystemChoice.IsChecked == true ? SystemChoice : GeneralChoice;
             var section = lesson.Target == LookPage ? LookChoice :
                 lesson.Target == SystemPage || lesson.Target == GameFilterRow ? SystemChoice : GeneralChoice;
@@ -307,4 +309,3 @@ public partial class MainWindow
         e.Handled = true;
     }
 }
-

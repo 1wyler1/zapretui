@@ -18,6 +18,11 @@ internal static class UiText
     {
         internal static readonly Dictionary<string, string> English = new(StringComparer.Ordinal)
         {
+            { "Проверка сети обращается к github.com напрямую. Отчёт не содержит адресов устройств, ключей и журнала.", "The network check connects directly to github.com. The report excludes device addresses, credentials and logs." },
+            { "Копировать отчёт", "Copy report" },
+            { "Проверить сеть", "Check network" },
+            { "Проверить снова", "Run again" },
+            { "Диагностика", "Diagnostics" },
             { "[DNS] Несколько сайтов получили служебные адреса. VPN может влиять на результаты. Для проверки сети провайдера отключите внешний VPN и повторите тест.", "[DNS] Several sites resolved to special-use addresses. A VPN may affect the results. To test your ISP connection, disconnect the external VPN and run the test again." },
             { "Не хватило времени на повторный замер", "No time left for a second measurement" },
             { "[ТЕСТ] Возвращаю стратегию {0}.", "[TEST] Restoring strategy {0}." },
@@ -556,7 +561,8 @@ internal static class UiText
             { "[TG-WS] Мост запущен на 127.0.0.1:{0} (автоподбор маршрута).", "[TG-WS] Bridge started on 127.0.0.1:{0} (automatic routing)." },
             { "[TG-WS] Не удалось занять порт {0}: {1}", "[TG-WS] Could not bind port {0}: {1}" },
             { "[TG-WS] Мост Telegram остановлен.", "[TG-WS] Telegram bridge stopped." },
-            { "[TG-WS] Не распознан DC для {0}:{1} (байт: {2}), прямой TCP...", "[TG-WS] Unknown DC for {0}:{1} ({2} bytes), using direct TCP..." },
+            { "[TG-WS] Для части соединений Telegram используется прямой TCP.", "[TG-WS] Some Telegram connections use direct TCP." },
+            { "[TG-WS] Истекло время ожидания прямого TCP-соединения.", "[TG-WS] Direct TCP connection timed out." },
             { "[TG-WS] Разрыв сессии: {0}", "[TG-WS] Session interrupted: {0}" },
             { "[TG-WS] DC{0}: DNS не вернул IPv4, прямой TCP.", "[TG-WS] DC{0}: DNS returned no IPv4, using direct TCP." },
             { "[TG-WS] DC{0} через {1} (SNI: {2}), WebSocket за {3} мс.", "[TG-WS] DC{0} via {1} (SNI: {2}), WebSocket in {3} ms." },

@@ -232,6 +232,7 @@
                                 <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
                                 <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Light" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.19"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
                             </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".22"/><Setter TargetName="Tint" Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/><Setter TargetName="Tint" Property="BorderThickness" Value="1"/></Trigger>
                             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Light" Property="Background" Value="#20FFFFFF"/></Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".55"/></Trigger>
                         </ControlTemplate.Triggers>
@@ -569,11 +570,11 @@
                 <Border x:Name="HeroPanel" Background="Transparent">
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="1.1*"/><RowDefinition Height="1.88*"/><RowDefinition Height=".92*"/></Grid.RowDefinitions>
-                        <Border Grid.RowSpan="3" Opacity=".19" IsHitTestVisible="False">
+                        <Border Grid.RowSpan="3" IsHitTestVisible="False">
                             <Border.Background>
                                 <DrawingBrush TileMode="Tile" Viewbox="0,0,22,22" ViewboxUnits="Absolute" Viewport="0,0,22,22" ViewportUnits="Absolute">
                                     <DrawingBrush.Drawing>
-                                        <GeometryDrawing Brush="#789B99"><GeometryDrawing.Geometry><EllipseGeometry Center="11,11" RadiusX=".75" RadiusY=".75"/></GeometryDrawing.Geometry></GeometryDrawing>
+                                        <GeometryDrawing Brush="#30789B99"><GeometryDrawing.Geometry><EllipseGeometry Center="11,11" RadiusX=".75" RadiusY=".75"/></GeometryDrawing.Geometry></GeometryDrawing>
                                     </DrawingBrush.Drawing>
                                 </DrawingBrush>
                             </Border.Background>
@@ -1331,12 +1332,13 @@
                             <TextBlock Text="{ui:Loc 'Параметры приложения'}" FontSize="22" FontWeight="SemiBold"/>
                         </DockPanel>
                         <Border Grid.Row="1" Style="{StaticResource Surface}" Padding="4" Margin="0,0,0,16" Background="{DynamicResource ThemeSidebar}">
-                            <UniformGrid Columns="5" Height="36">
-                                <RadioButton x:Name="GeneralChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Общие'}" IsChecked="True" GroupName="Sections" Click="Section_Click"/>
-                                <RadioButton x:Name="LookChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Оформление'}" GroupName="Sections" Click="Section_Click"/>
-                                <RadioButton x:Name="UpdatesChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Обновления'}" GroupName="Sections" Click="Section_Click"/>
-                                <RadioButton x:Name="SystemChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Система'}" GroupName="Sections" Click="Section_Click"/>
-                                <RadioButton x:Name="AboutChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'О программе'}" GroupName="Sections" Click="Section_Click"/>
+                            <UniformGrid Columns="6" Height="36">
+                                <RadioButton x:Name="GeneralChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Общие'}" IsChecked="True" GroupName="Sections" Checked="Section_Checked"/>
+                                <RadioButton x:Name="LookChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Оформление'}" GroupName="Sections" Checked="Section_Checked"/>
+                                <RadioButton x:Name="UpdatesChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Обновления'}" GroupName="Sections" Checked="Section_Checked"/>
+                                <RadioButton x:Name="SystemChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Система'}" GroupName="Sections" Checked="Section_Checked"/>
+                                <RadioButton x:Name="HealthChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'Диагностика'}" GroupName="Sections" Checked="Section_Checked"/>
+                                <RadioButton x:Name="AboutChoice" Style="{StaticResource Choice}" Content="{ui:Loc 'О программе'}" GroupName="Sections" Checked="Section_Checked"/>
                             </UniformGrid>
                         </Border>
                         <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -1574,6 +1576,56 @@
                         </DockPanel>
                         <TextBox x:Name="LicenseBody" Grid.Row="1" Margin="0,10,0,36" Style="{StaticResource Editor}" IsReadOnly="True" TextWrapping="Wrap" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AutomationProperties.LabeledBy="{Binding ElementName=LicenseTitle}"/>
                     </Grid>
+                    <StackPanel x:Name="HealthPage" Visibility="Collapsed" Margin="0,14">
+                        <Border CornerRadius="10" Background="{DynamicResource ThemeTint}" Padding="14,12">
+                            <DockPanel>
+                                <Button x:Name="HealthRefresh" DockPanel.Dock="Right" Style="{StaticResource Action}" VerticalAlignment="Center"
+                                        Click="HealthRefresh_Click" Content="{ui:Loc 'Проверить снова'}" Margin="8,0,0,0"/>
+                                <TextBlock DockPanel.Dock="Left" Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+                                           Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="HealthTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock x:Name="HealthSummary" AutomationProperties.LiveSetting="Polite" FontSize="12" Foreground="{DynamicResource ThemeNote}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <ItemsControl x:Name="HealthRows" Margin="0,4">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="4,8" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="157"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                            <Border x:Name="Badge" CornerRadius="10" Width="20" Height="20" Background="#243BCF97" HorizontalAlignment="Left">
+                                                <TextBlock x:Name="Mark" Text="{Binding Symbol}" FontFamily="Segoe UI Symbol" FontSize="13" FontWeight="Bold"
+                                                           Foreground="#63E8B9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                                            <TextBlock x:Name="Detail" Grid.Column="2" Text="{Binding Description}" FontSize="13" Foreground="#B7C4D1" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Neutral}" Value="True">
+                                            <Setter TargetName="Badge" Property="Background" Value="{DynamicResource ThemeRaised}"/>
+                                            <Setter TargetName="Mark" Property="Foreground" Value="#A8B6C5"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Warning}" Value="True">
+                                            <Setter TargetName="Badge" Property="Background" Value="#28F7B451"/>
+                                            <Setter TargetName="Mark" Property="Foreground" Value="#FFBE69"/>
+                                            <Setter TargetName="Detail" Property="Foreground" Value="#FFD399"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <DockPanel Margin="0,8,0,0">
+                            <Button x:Name="HealthCopy" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="HealthCopy_Click" IsEnabled="False"
+                                    Content="{ui:Loc 'Копировать отчёт'}" Margin="8,0,0,0"/>
+                            <Button x:Name="HealthNetwork" DockPanel.Dock="Left" Style="{StaticResource Action}" HorizontalAlignment="Left"
+                                    Foreground="{DynamicResource ThemeHighlight}" Click="HealthNetwork_Click" Content="{ui:Loc 'Проверить сеть'}"/>
+                        </DockPanel>
+                        <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#A7B5C5" FontSize="12"
+                                   Text="{ui:Loc 'Проверка сети обращается к github.com напрямую. Отчёт не содержит адресов устройств, ключей и журнала.'}"/>
+                    </StackPanel>
                     <StackPanel x:Name="SystemPage" Visibility="Collapsed">
                         <Border x:Name="GameFilterRow" Padding="0,16" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
                             <DockPanel>
@@ -1634,6 +1686,8 @@
                         <DockPanel>
                             <DockPanel x:Name="LogToolbar" DockPanel.Dock="Top" Margin="0,0,0,18">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="LogHealth" Style="{StaticResource Action}" Foreground="{DynamicResource ThemeHighlight}" Margin="0,0,8,0"
+                                            Click="LogHealth_Click" Content="{ui:Loc 'Диагностика'}"/>
                                     <Button Style="{StaticResource Action}" Content="{ui:Loc 'Копировать'}" Click="CopyLogButton_Click"/>
                                     <Button Style="{StaticResource Action}" Content="{ui:Loc 'Очистить'}" Margin="8,0,0,0" Click="ClearLogButton_Click"/>
                                 </StackPanel>
@@ -1642,7 +1696,7 @@
                             <Grid>
                                 <Rectangle Style="{StaticResource PanelShadow}"/>
                             <Border Style="{StaticResource Surface}" Background="{DynamicResource ThemeBase}" Padding="4">
-                                <TextBox x:Name="LogBox" Style="{StaticResource Editor}" IsReadOnly="True" IsUndoEnabled="False" TextWrapping="Wrap"/>
+                                <TextBox x:Name="LogBox" AutomationProperties.Name="{ui:Loc 'Журнал событий'}" Style="{StaticResource Editor}" IsReadOnly="True" IsUndoEnabled="False" TextWrapping="Wrap"/>
                             </Border>
                             </Grid>
                         </DockPanel>
@@ -1813,4 +1867,3 @@
         </Grid>
     </Border>
 </Window>
-

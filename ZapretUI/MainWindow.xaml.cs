@@ -254,6 +254,8 @@ public partial class MainWindow : Window
         StrategiesPanel.Visibility = tab == RightTab.Strategies ? Visibility.Visible : Visibility.Collapsed;
         DomainsPanel.Visibility = tab == RightTab.Domains ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = tab == RightTab.Settings ? Visibility.Visible : Visibility.Collapsed;
+        if (tab != RightTab.Settings) _healthTask?.Cancel();
+        else if (HealthChoice.IsChecked == true && !preview) RefreshHealth(false);
         StatsPanel.Visibility = tab == RightTab.Statistics ? Visibility.Visible : Visibility.Collapsed;
         if (tab == RightTab.Statistics) RenderStatistics();
         else AdapterPopup.IsOpen = false;
@@ -261,6 +263,7 @@ public partial class MainWindow : Window
         HomePanel.Visibility = tab == RightTab.Home ? Visibility.Visible : Visibility.Collapsed;
         DomainsToolbar.Visibility = DomainsPanel.Visibility;
         LogToolbar.Visibility = LogPanel.Visibility;
+        if (tab == RightTab.Log) FlushLog();
         QuickPower.Visibility = tab == RightTab.Home || preview ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = tab switch
         {
@@ -1073,15 +1076,21 @@ public partial class MainWindow : Window
 
     private void FlushLog()
     {
+        bool showDocument = LogPanel.Visibility == Visibility.Visible;
         string batch, latest;
         lock (_logLock)
         {
             _flushScheduled = false;
             if (!_logVisible || _pendingLog.Length == 0) return;
             latest = _lastLine;
-            batch = _pendingLog.ToString();
-            _pendingLog.Clear();
+            batch = showDocument ? _pendingLog.ToString() : "";
+            if (showDocument)
+            {
+                _pendingLog.Clear();
+                if (_pendingLog.Capacity > 32768) _pendingLog.Capacity = 4096;
+            }
         }
+        if (!showDocument) { LastLogTicker.Text = latest; return; }
         LogBox.AppendText(batch);
         _logLength += batch.Length;
         if (_logLength > LogLimit)
@@ -1650,6 +1659,7 @@ public partial class MainWindow : Window
         try
         {
             _exiting = true;
+            _healthTask?.Cancel();
             _releaseTimer.Stop();
             _releaseLifetime.Cancel();
             _sampleTimer.Stop();
@@ -1679,4 +1689,3 @@ public partial class MainWindow : Window
         }
     }
 }
-

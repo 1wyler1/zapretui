@@ -2,7 +2,7 @@
 AppId={{8F4E2C91-3B7A-4D62-9A15-7C8E4F12B603}
 AppName=ZapretUI
 #ifndef ReleaseVersion
-#define ReleaseVersion "1.0.3"
+#define ReleaseVersion "1.0.4"
 #endif
 AppVersion={#ReleaseVersion}
 AppPublisher=1wyler1

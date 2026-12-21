@@ -1,0 +1,18 @@
+• В «Настройках» появился раздел «Диагностика». Открыть его можно и из журнала.
+• При открытии проверяются сетевой адаптер, процесс WinWS и его дубликаты, наличие 11 файлов программы, порт моста Telegram и настройки прокси Windows. Отключённая стратегия сама по себе не считается ошибкой.
+• Кнопка «Проверить сеть» отдельно проверяет DNS и прямое соединение TCP/TLS с github.com. Видно, на каком этапе возникла проблема и сколько времени заняло подключение.
+• Результаты можно скопировать для обращения в поддержку. В отчёт не попадают IP-адреса устройств, ссылки на прокси, ключи, личные пути и журнал. Программа не отправляет отчёт автоматически.
+• Мост Telegram больше не повторяет «Не распознан DC» при каждом переходе на прямой TCP. После первой успешной отправки он сообщает об этом один раз за запуск моста. Тайм-аут прямого подключения выводится отдельно.
+• Снизили нагрузку на процессор и количество временных выделений памяти при отрисовке волн на главной и в списке стратегий. Сохранили 30 линий и целевую частоту 60 кадров/с.
+• Журнал обновляет текст при открытии вкладки. Пока она скрыта, последние события накапливаются в ограниченном буфере, а строка состояния продолжает показывать свежие сообщения.
+• Исправили переключение разделов настроек через средства доступности и возврат к выбранному разделу после инструкции. Диагностика доступна на русском и английском во всех четырёх темах.
+
+English
+• Open Diagnostics from Settings or directly from the event log.
+• Local checks cover the network adapter, WinWS and duplicate processes, 11 application files, the Telegram bridge port and Windows proxy settings. An inactive strategy is not an error.
+• Check network tests DNS and a direct TCP/TLS connection to github.com separately. See which step failed and how long it took.
+• Copy a support report without device IP addresses, proxy URLs, credentials, personal paths or logs. Reports are never sent automatically.
+• The Telegram bridge no longer repeats “Unknown DC” on every direct TCP fallback. After the first successful write it shows one notice per bridge session. Direct connection timeouts have their own message.
+• Wave rendering on Home and Strategies uses less CPU time and allocates less temporary memory while keeping all 30 lines and the 60 FPS target.
+• Hidden log entries are buffered within a fixed limit until the log is opened. The status bar still shows the latest event.
+• Fixed settings navigation with accessibility tools and restored the selected section after leaving the guide. Diagnostics supports both languages and all four themes.

@@ -217,7 +217,7 @@ internal sealed class AiRouting : IDisposable
 
     private static Options List(nint ptr) => new() { Size = Marshal.SizeOf<Options>(), Count = 2, Items = ptr };
 
-    private static (int Flags, string Url) Read()
+    internal static (int Flags, string Url) Read()
     {
         if (!Environment.Is64BitProcess) throw new PlatformNotSupportedException();
         var items = new Option[] { new() { Kind=10 }, new() { Kind=4 } };
