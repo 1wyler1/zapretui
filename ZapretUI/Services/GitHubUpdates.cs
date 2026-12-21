@@ -20,10 +20,7 @@ internal sealed class GitHubUpdates
     { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 32768 };
     internal static readonly Version Current = new(typeof(GitHubUpdates).Assembly.GetName().Version!.ToString(3));
     internal static string Label(Version v) => v.ToString(v.Build > 0 ? 3 : 2);
-    // 1.0.45 was shipped between 1.0.4 and 1.0.5. Old clients use numeric
-    // comparison and derive their asset URL from the signed Version field.
-    internal static Version PublicVersion(Version v) =>
-        v is {Major:1, Minor:0, Build:>=50 and <=89, Revision:-1} ? new Version(1,0,v.Build-45) : v;
+    // Only the historical changelog order differs from numerical order.
     internal static int Compare(Version a, Version b)
     {
         static Version Order(Version v) => v is { Major: 1, Minor: 0, Build: 45 }
@@ -87,7 +84,7 @@ internal sealed class GitHubUpdates
         if (!Version.TryParse(r.Version, out var v) || v.Build < 0 || v.Revision != -1 || v.ToString() != r.Version ||
             r.Size is < 1 or > 268435456 || r.Sha256?.Length != 64 || !r.Sha256.All(Uri.IsHexDigit) ||
             r.Notes == null || r.Notes.Length > 4000) throw new InvalidDataException();
-        return Compare(PublicVersion(v),current)>0 ? r : null;
+        return Compare(v,current)>0 ? r : null;
     }
 
     internal static async Task<AppRelease?> Check(CancellationToken token)

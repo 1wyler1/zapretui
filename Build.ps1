@@ -10,9 +10,7 @@ try {
     $project = 'ZapretUI/ZapretUI.csproj'
     $version = ([xml](Get-Content $project -Raw)).Project.PropertyGroup.Version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid project version' }
-    $v = [version]$version
-    if ($v.Major -eq 1 -and $v.Minor -eq 0 -and $v.Build -ge 45) { throw '1.0.45 already shipped. Use 1.1.0 or later.' }
-    $releaseTag = if ($v.Major -eq 1 -and $v.Minor -eq 0 -and $v.Build -ge 5) { "v1.0.$($v.Build + 45)" } else { "v$version" }
+    $releaseTag = "v$version"
     if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $releaseTag) {
         throw "Expected $releaseTag for this build"
     }
@@ -42,7 +40,7 @@ try {
     foreach ($file in 'LICENSE','THIRD_PARTY_NOTICES.md','THIRD_PARTY_LICENSES.txt') {
         if ((Get-FileHash $file).Hash -ne (Get-FileHash "$app/$file").Hash) { throw "Missing or modified $file" }
     }
-    foreach ($file in 'ZapretUI.exe','ZapretUI.Service.exe',"core/v$version/bin/winws2.exe","core/v$version/ai/xray.exe","core/v$version/bin/WinDivert64.sys") {
+    foreach ($file in 'ZapretUI.exe','ZapretUI.Launcher.exe','ZapretUI.Service.exe',"core/v$version/bin/winws2.exe","core/v$version/ai/xray.exe","core/v$version/bin/WinDivert64.sys") {
         if (!(Test-Path "$app/$file" -PathType Leaf)) { throw "Missing $file" }
     }
     if (Get-ChildItem $app -File -Recurse -Include '*-user.txt','*.backup','*.pdb') { throw 'Unexpected local files' }
