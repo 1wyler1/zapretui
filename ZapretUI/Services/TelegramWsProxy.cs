@@ -26,6 +26,9 @@ public sealed class TelegramWsProxy : IDisposable
     private readonly ConcurrentDictionary<int, bool> _loggedDcErr = new();
     private readonly object _sync = new();
 
+    private int _directNotice;
+    internal bool FirstDirectNotice() => Interlocked.Exchange(ref _directNotice, 1) == 0;
+
     public bool IsRunning { get; private set; }
     public event Action<string>? LogReceived;
 
@@ -34,6 +37,7 @@ public sealed class TelegramWsProxy : IDisposable
         lock (_sync)
         {
             if (IsRunning) return;
+            Interlocked.Exchange(ref _directNotice, 0);
             _loggedDcOk.Clear();
             _loggedDcErr.Clear();
             _winningRoutes.Clear();
@@ -227,7 +231,9 @@ public sealed class TelegramWsProxy : IDisposable
                 int readInit = await ReadInitialChunkAsync(stream, init, ct);
                 if (readInit <= 0) return;
 
-                if (readInit == 64 && TryExtractDc(init, dstHost, out int dc))
+                int dc = 0;
+                bool known = readInit == 64 && TryExtractDc(init, dstHost, out dc);
+                if (known)
                 {
                     using var ws = await ConnectTelegramWsAsync(dc, ct);
                     if (ws != null)
@@ -237,12 +243,11 @@ public sealed class TelegramWsProxy : IDisposable
                         return;
                     }
                 }
-                else
+                try { await RelayDirectTcpAsync(stream, dstHost, dstPort, init.AsMemory(0, readInit), !known, ct); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
-                    EmitLog(UiText.Format($"[TG-WS] Не распознан DC для {dstHost}:{dstPort} (байт: {readInit}), прямой TCP..."));
+                    EmitLog(UiText.Get("[TG-WS] Истекло время ожидания прямого TCP-соединения."));
                 }
-
-                await RelayDirectTcpAsync(stream, dstHost, dstPort, init.AsMemory(0, readInit), ct);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -463,11 +468,12 @@ public sealed class TelegramWsProxy : IDisposable
         await Task.WhenAll(TcpToWsAsync(), WsToTcpAsync());
     }
 
-    private static async Task RelayDirectTcpAsync(
+    private async Task RelayDirectTcpAsync(
         NetworkStream clientStream,
         string host,
         int port,
         ReadOnlyMemory<byte> firstChunk,
+        bool notifyDirect,
         CancellationToken ct)
     {
         using var remote = new TcpClient { NoDelay = true };
@@ -487,6 +493,8 @@ public sealed class TelegramWsProxy : IDisposable
 
         await using var remoteStream = remote.GetStream();
         await remoteStream.WriteAsync(firstChunk, ct);
+        if (notifyDirect && !ct.IsCancellationRequested && FirstDirectNotice())
+            EmitLog(UiText.Get("[TG-WS] Для части соединений Telegram используется прямой TCP."));
 
         using var linkCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var t1 = CopySafeAsync(clientStream, remoteStream, linkCts);

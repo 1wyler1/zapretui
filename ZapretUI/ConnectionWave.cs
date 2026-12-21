@@ -45,6 +45,7 @@ public sealed class ConnectionWave : FrameworkElement
     private readonly Pen[] _pens = Enumerable.Range(0,30)
         .Select(_ => new Pen(new SolidColorBrush(), .85)).ToArray();
     private readonly RadialGradientBrush _glow = new();
+    private readonly RadialGradientBrush _halo = new();
     private readonly SolidColorBrush _spark = new();
     private (double amount, double warmth) _palette = (-1,-1);
 
@@ -81,6 +82,8 @@ public sealed class ConnectionWave : FrameworkElement
         _glow.GradientStops.Clear();
         _glow.GradientStops.Add(new GradientStop(tint,0));
         _glow.GradientStops.Add(new GradientStop(Color.FromArgb(0,tint.R,tint.G,tint.B),1));
+        _halo.GradientStops = _glow.GradientStops;
+        _halo.Opacity = Backdrop ? .085*amount : .15 + .12*amount;
         _spark.Color = Mix(Colors.MintCream,Color.FromRgb(255,241,190),warmth);
         for(int i=0;i<_pens.Length;i++)
         {
@@ -161,6 +164,8 @@ public sealed class ConnectionWave : FrameworkElement
     private const double Spread = 2.9;
 
     // Samples shared by all strands in a frame. Reuse the point buffers between frames.
+    private readonly List<Point> _vertices = new(144);
+    private double _tolerance;
     private const int SignalSamples = 144;
     private readonly Point[] _signalPoints = new Point[SignalSamples];
     private const int Samples = 64;
@@ -212,8 +217,8 @@ public sealed class ConnectionWave : FrameworkElement
             var curve = new StreamGeometry();
             using (var path = curve.Open())
             {
-                path.BeginFigure(new Point(0,h*(1.03 + .09*amount)), false, false);
-                path.PolyLineTo(_points, true, true);
+                var start = new Point(0,h*(1.03 + .09*amount));
+                path.BeginFigure(start, false, false);
             }
             curve.Freeze();
             dc.DrawGeometry(null, _pens[i], curve);
@@ -235,9 +240,7 @@ public sealed class ConnectionWave : FrameworkElement
             samples[j] = (.51 + .085*Math.Sin(1.48*x-phase+.6) + .038*Math.Cos(3*x+phase),
                 .275*swell*sin, .30*swell*cos, .073*Math.Sin(2.7*x-3*phase));
         }
-        dc.PushOpacity(.15 + .12*amount);
-        dc.DrawEllipse(_glow,null,new Point(w*.5,h*.52),w*.56,h*.55);
-        dc.Pop();
+        dc.DrawEllipse(_halo,null,new Point(w*.5,h*.52),w*.56,h*.55);
         for (int i=0;i<30;i++)
         {
             var (sin, cos, twist) = SignalStrands[i];
@@ -253,7 +256,8 @@ public sealed class ConnectionWave : FrameworkElement
             using (var path=curve.Open())
             {
                 path.BeginFigure(first,false,false);
-                path.PolyLineTo(_signalPoints,true,true);
+                Services.WavePath.Simplify(first, _signalPoints, _tolerance, _vertices);
+                path.PolyLineTo(_vertices, true, true);
             }
             curve.Freeze();
             dc.DrawGeometry(null,_pens[i],curve);
@@ -274,12 +278,11 @@ public sealed class ConnectionWave : FrameworkElement
         double w=ActualWidth, h=ActualHeight;
         double amount=(double)GetValue(AmountProperty);
         if (w<=0 || h<=0 || (Backdrop && amount==0)) return;
+        _tolerance = .24 / VisualTreeHelper.GetDpi(this).DpiScaleY;
         UpdatePalette(amount,(double)GetValue(WarmthProperty));
         double phase=(double)GetValue(PhaseProperty);
         if (!Backdrop) { DrawSignal(dc,w,h,amount,phase); return; }
-        dc.PushOpacity(.085*amount);
-        dc.DrawEllipse(_glow,null,new Point(w*.83,h*.86),w*.81,h*.86);
-        dc.Pop();
+        dc.DrawEllipse(_halo,null,new Point(w*.83,h*.86),w*.81,h*.86);
         DrawBackdrop(dc,w,h,amount,phase);
     }
 }

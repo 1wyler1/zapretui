@@ -24,6 +24,111 @@ void Reject(Action action,string test)
     throw new Exception(test);
 }
 
+{
+    var token = CancellationToken.None;
+    Task<IPAddress[]> ResolveOk(CancellationToken _) => Task.FromResult(new[]{IPAddress.Loopback});
+    var ok = await HealthCheck.RunNetwork(ResolveOk, (_,_)=>Task.CompletedTask, token);
+    Check(ok.Length==2 && ok.All(row=>row.Level==HealthLevel.Ok),"diagnostic network complete");
+    bool called=false;
+    var failedDns = await HealthCheck.RunNetwork(_=>Task.FromResult(Array.Empty<IPAddress>()), (_,_)=>{called=true;return Task.CompletedTask;},token);
+    Check(!called && failedDns[0].Warning && failedDns[1].Neutral,"skip TLS without DNS");
+    var failedTls=await HealthCheck.RunNetwork(ResolveOk, (_,_)=>throw new IOException("private-host.example"), token);
+    Check(!failedTls[0].Warning && failedTls[1].Warning && !HealthCheck.Report(failedTls).Contains("private-host"),"TLS error sanitised");
+    var timedOut=await HealthCheck.RunNetwork(ResolveOk,(_,_)=>throw new OperationCanceledException(),token);
+    Check(timedOut[1].Warning,"timeout visible");
+    try {await HealthCheck.RunNetwork(ResolveOk,(_,_)=>Task.CompletedTask,new CancellationToken(true)); Check(false,"cancel");}
+    catch(OperationCanceledException){Check(true,"network cancelled");}
+}
+// Diagnostics use synthetic state. A report must never contain arbitrary proxy URLs or paths.
+{
+    Check(HealthCheck.Engine(false,0).Neutral,"idle engine normal");
+    Check(!HealthCheck.Engine(true,0).Warning && HealthCheck.Engine(true,1).Warning,"external engine");
+    Check(HealthCheck.Proxy(5,true,true).Level==HealthLevel.Ok,"own PAC");
+    Check(HealthCheck.Proxy(5,false,false).Warning,"external PAC");
+    Check(HealthCheck.Proxy(3,false,false).Warning,"manual proxy");
+    Check(!HealthCheck.Proxy(9,false,false).Warning,"automatic detection");
+    Check(HealthCheck.Proxy(1,false,true).Warning,"lost PAC");
+    string dir = Directory.CreateTempSubdirectory("zapret-health-").FullName;
+    try
+    {
+        Check(HealthCheck.Missing(dir).Length==HealthCheck.Required.Length,"missing core");
+        foreach(string rel in HealthCheck.Required)
+        {
+            string file=Path.Combine(dir,rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file,"fixture");
+        }
+        Check(HealthCheck.Missing(dir).Length==0,"core present");
+        var snapshot=HealthCheck.Local(dir,null,false,"http://127.0.0.1/private-pac");
+        Check(snapshot.Count==5 && !HealthCheck.Report(snapshot).Contains("private-pac") && !HealthCheck.Report(snapshot).Contains(dir),"local snapshot");
+        File.Delete(Path.Combine(dir,"bin/WinDivert64.sys"));
+        Check(HealthCheck.Missing(dir).SequenceEqual(new[]{"bin/WinDivert64.sys"}),"missing driver");
+        foreach(var lang in new[]{"ru","en"})
+        {
+            UiText.SetLanguage(lang);
+            var report=HealthCheck.Report([HealthCheck.Proxy(5,false,false),HealthCheck.Engine(true,1)]);
+            Check(!report.Contains(dir) && !report.Contains("http") && !report.Contains("127.0.0.1") &&
+                report.Contains(lang=="ru"?"Системный прокси":"System proxy"),"safe report "+lang);
+        }
+    }
+    finally { UiText.SetLanguage("ru"); Directory.Delete(dir,true); }
+}
+{
+    var resultPoints=new List<System.Windows.Point>();
+    foreach(int length in new[]{64,144})
+    for(int phase=0;phase<40;phase++)
+    {
+        var points=Enumerable.Range(0,length+1).Select(i=>new System.Windows.Point(i, 100*Math.Sin(i*.13+phase)+17*Math.Cos(i*.6-phase))).ToArray();
+        WavePath.Simplify(points[0],points.AsSpan(1),.24,resultPoints);
+        var anchor=points[0];
+        double max=0;
+        foreach(var end in resultPoints)
+        {
+            for(int i=(int)anchor.X+1;i<end.X;i++)
+                max=Math.Max(max,Math.Abs(points[i].Y-(anchor.Y+(end.Y-anchor.Y)*(i-anchor.X)/(end.X-anchor.X))));
+            anchor=end;
+        }
+        Check(max<=.24000001 && anchor==points[^1],"wave tolerance "+phase);
+    }
+}
+using(var tgTest=new TelegramWsProxy())
+{
+    int notices=0;
+    Parallel.For(0,1000,_=>{if(tgTest.FirstDirectNotice())Interlocked.Increment(ref notices);});
+    Check(notices==1,"parallel direct notifications");
+}
+using(var tgTest=new TelegramWsProxy())
+using(var local=new TcpListener(IPAddress.Loopback,0))
+using(var destination=new TcpListener(IPAddress.Loopback,0))
+using(var deadline=new CancellationTokenSource(8000))
+{
+    var logs=new System.Collections.Concurrent.ConcurrentQueue<string>();
+    tgTest.LogReceived+=logs.Enqueue;
+    local.Start(); destination.Start();
+    var handle=typeof(TelegramWsProxy).GetMethod("HandleClientAsync",BindingFlags.Instance|BindingFlags.NonPublic)!;
+    var ct=deadline.Token;
+    int port=((IPEndPoint)destination.LocalEndpoint).Port;
+    for(int i=0;i<4;i++)
+    {
+        using var client=new TcpClient();
+        await client.ConnectAsync((IPEndPoint)local.LocalEndpoint,ct);
+        var accepted=await local.AcceptTcpClientAsync(ct);
+        var session=(Task)handle.Invoke(tgTest,new object[]{accepted,ct})!;
+        var stream=client.GetStream();
+        await stream.WriteAsync(new byte[]{5,1,0},ct);
+        await stream.ReadExactlyAsync(new byte[2],ct);
+        await stream.WriteAsync(new byte[]{5,1,0,1,127,0,0,1,(byte)(port>>8),(byte)port},ct);
+        await stream.ReadExactlyAsync(new byte[10],ct);
+        await stream.WriteAsync(new byte[64],ct);
+        using var remote=await destination.AcceptTcpClientAsync(ct);
+        var bytes=new byte[64];
+        await remote.GetStream().ReadExactlyAsync(bytes,ct);
+        Check(bytes.All(x=>x==0),"direct transfer");
+        remote.Close(); client.Close();
+        await session.WaitAsync(ct);
+    }
+    Check(logs.Count==1 && logs.Single().Contains("прямой TCP") && !logs.Single().Contains("127.0.0.1"),"direct notification once");
+}
 var items = StrategyStore.Load();
 Check(items.Count==13,"Strategy count");
 Check(items.Select(s=>s.ShortCode).Distinct().Count()==items.Count,"Unique labels");
@@ -438,4 +543,3 @@ sealed class SequenceHandler(HttpResponseMessage[] responses):HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct) =>
         Task.FromResult(responses[_i++]);
 }
-

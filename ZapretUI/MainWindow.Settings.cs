@@ -19,12 +19,19 @@ public partial class MainWindow
         SwitchTab(RightTab.Settings);
     }
 
-    private void Section_Click(object sender, RoutedEventArgs e) => ShowSection();
+    private void Section_Checked(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) ShowSection();
+    }
 
     private void ShowSection()
     {
         UpdatesPage.Visibility = UpdatesChoice.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         SettingsScroll.ScrollToHome();
+        HealthPage.Visibility = HealthChoice.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SaveHint.Visibility = HealthChoice.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+        if (HealthChoice.IsChecked == true) RefreshHealth(false);
+        else _healthTask?.Cancel();
         GeneralPage.Visibility = GeneralChoice.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         LookPage.Visibility = LookChoice.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         AboutPage.Visibility = AboutChoice.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -133,10 +140,8 @@ public partial class MainWindow
 
     private void CheckFiles_Click(object sender, RoutedEventArgs e)
     {
-        string[] paths = ["bin/winws2.exe", "bin/WinDivert.dll", "bin/WinDivert64.sys", "bin/cygwin1.dll",
-            "lua/zapret-lib.lua", "lua/zapret-antidpi.lua", "lists/list-google.txt",
-            "lists/list-general.txt", "lists/ipset-all.txt", "ai/xray.exe"];
-        var missing = paths.Where(path => !File.Exists(Path.Combine(_runner.CoreDir, path))).ToArray();
+        var paths = Services.HealthCheck.Required;
+        var missing = Services.HealthCheck.Missing(_runner.CoreDir);
         ComponentHint.Text = missing.Length == 0 ? UiText.Format($"Все файлы на месте ({paths.Length} из {paths.Length}).")
             : UiText.Format($"Не найдено файлов — {missing.Length}. Подробности в журнале.");
         ComponentHint.Foreground = missing.Length == 0 ? Accent : Amber;
