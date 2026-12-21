@@ -51,7 +51,30 @@ Filename: "{app}\ZapretUI.exe"; WorkingDir: "{app}"; Description: "Запуст�
 
 Filename: "{app}\ZapretUI.exe"; WorkingDir: "{app}"; Flags: nowait runascurrentuser; Check: RestartAfterUpdate
 
+[UninstallDelete]
+Type: files; Name: "{app}\upgrade-from.txt"
+
 [Code]
+var
+  PreviousVersion: String;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Marker: String;
+begin
+  if CurStep = ssInstall then
+  begin
+    if not GetVersionNumbersString(ExpandConstant('{app}\ZapretUI.exe'), PreviousVersion) then
+      PreviousVersion := '';
+  end;
+  if CurStep = ssPostInstall then
+  begin
+    Marker := ExpandConstant('{app}\upgrade-from.txt');
+    if not SaveStringToFile(Marker, '{#ReleaseVersion}|' + PreviousVersion, False) then
+      Log('Unable to save previous version');
+  end;
+end;
+
 function IsLegacyStartLink: Boolean;
 var
   LinkPath: String;

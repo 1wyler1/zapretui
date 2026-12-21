@@ -6,7 +6,11 @@ using System.Text.Json;
 
 namespace ZapretUI.Services;
 
-internal sealed record AppRelease(string Version, long Size, string Sha256, string Notes);
+internal sealed record AppRelease(string Version, long Size, string Sha256, string Notes)
+{
+    // Signed along with the legacy Notes field. Older clients ignore this property.
+    public Dictionary<string, string>? History { get; init; }
+}
 
 internal sealed class GitHubUpdates
 {

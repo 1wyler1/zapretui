@@ -8,7 +8,12 @@ namespace ZapretUI.Services;
 
 public sealed record ProbeTarget(string ShortName, string Url);
 
-public sealed record ProbeResult(string ShortName, bool Success, int LatencyMs, string? Error = null, bool Unstable = false, bool TwoOfThree = false);
+public sealed record ProbeResult(string ShortName, bool Success, int LatencyMs, string? Error = null, bool Unstable = false, bool TwoOfThree = false)
+{
+    public bool ThreeSucceeded { get; init; }
+    // All replies with a latency spike still beat a missing reply.
+    public int StabilityRank => !Unstable ? 0 : ThreeSucceeded ? 1 : TwoOfThree ? 2 : 3;
+}
 
 public sealed record StrategyTestResult(
     StrategyItem Strategy,
@@ -136,7 +141,9 @@ public sealed class StrategyTester
 
         ct.ThrowIfCancellationRequested();
         var details = results.Select(r => r.Success
-            ? UiText.Format($"{r.ShortName} {r.LatencyMs} мс") + (r.Unstable ? $" ({(r.TwoOfThree ? "2/3" : "1/2")}, {r.Error})" : strategy.ShortCode == "S1" ? " (3/3)" : " (2/2)")
+            ? UiText.Format($"{r.ShortName} {r.LatencyMs} мс") +
+              (r.ThreeSucceeded ? " (3/3)" : r.TwoOfThree ? " (2/3)" : r.Unstable ? " (1/2)" : " (2/2)") +
+              (r.Unstable ? $" · {r.Error}" : "")
             : $"{r.ShortName} — {r.Error}");
         _log?.Invoke($"[{DateTime.Now:HH:mm:ss}] [HTTPS] {strategy.ShortCode} · {string.Join(" · ", details)}");
         if (!runner.IsRunning)
@@ -175,17 +182,40 @@ public sealed class StrategyTester
         return await ProbeTargetAsync(client, target, 2500, ct).ConfigureAwait(false);
     }
 
-    internal static async Task<ProbeResult> ConfirmStableAsync(HttpClient client, ProbeTarget target, CancellationToken ct)
+    internal static Task<ProbeResult> ConfirmStableAsync(HttpClient client, ProbeTarget target, CancellationToken ct) =>
+        MeasureAsync(client, target, ct, confirm: true);
+
+    internal static Task<ProbeResult> ProbeTwiceAsync(HttpClient client, ProbeTarget target, CancellationToken ct) =>
+        MeasureAsync(client, target, ct, confirm: false);
+
+    // Require both an absolute and a relative difference to ignore ordinary jitter.
+    internal static bool LargeSpread(int a, int b) =>
+        Math.Abs(a - b) >= 100 && Math.Max(a, b) >= 2L * Math.Min(a, b);
+
+    internal static ProbeResult Aggregate(ProbeResult first, ProbeResult second, ProbeResult? third = null)
     {
-        var pair = await ProbeTwiceAsync(client, target, ct).ConfigureAwait(false);
-        if (!pair.Success || pair.Unstable) return pair;
-        var last = await ProbeTargetAsync(client, target, 2500, ct).ConfigureAwait(false);
-        return last.Success ? pair with { LatencyMs = (2 * pair.LatencyMs + last.LatencyMs + 1) / 3 }
-            : pair with { Unstable = true, Error = last.Error, TwoOfThree = true };
+        if (!first.Success && !second.Success) return second;
+        if (!first.Success || !second.Success)
+            return (first.Success ? first : second) with { Unstable = true, Error = first.Error ?? second.Error };
+
+        int a = first.LatencyMs, b = second.LatencyMs;
+        var pair = first with { LatencyMs = (a + b + 1) / 2 };
+        if (third == null) return pair;
+        if (!third.Success) return pair with { Unstable = true, Error = third.Error, TwoOfThree = true };
+
+        int c = third.LatencyMs;
+        int low = Math.Min(Math.Min(a, b), c), high = Math.Max(Math.Max(a, b), c);
+        bool spike = LargeSpread(low, high);
+        return first with
+        {
+            LatencyMs = a + b + c - low - high,
+            ThreeSucceeded = true,
+            Unstable = spike,
+            Error = spike ? UiText.Format($"Разброс отклика от {low} до {high} мс") : null
+        };
     }
 
-    // Each target gets two fresh connections and a single time budget for both.
-    internal static async Task<ProbeResult> ProbeTwiceAsync(HttpClient client, ProbeTarget target, CancellationToken ct)
+    private static async Task<ProbeResult> MeasureAsync(HttpClient client, ProbeTarget target, CancellationToken ct, bool confirm)
     {
         var clock = Stopwatch.StartNew();
         var first = await ProbeTargetAsync(client, target, 3500, ct).ConfigureAwait(false);
@@ -194,10 +224,12 @@ public sealed class StrategyTester
         if (remaining < 200)
             return first.Success ? first with { Unstable = true, Error = UiText.Get("Не хватило времени на повторный замер") } : first;
         var second = await ProbeTargetAsync(client, target, Math.Min(3500, remaining), ct).ConfigureAwait(false);
-        if (first.Success && second.Success)
-            return first with { LatencyMs = (first.LatencyMs + second.LatencyMs + 1) / 2 };
-        if (!first.Success && !second.Success) return second;
-        return (first.Success ? first : second) with { Unstable = true, Error = first.Error ?? second.Error };
+        if (!first.Success || !second.Success || (!confirm && !LargeSpread(first.LatencyMs, second.LatencyMs)))
+            return Aggregate(first, second);
+
+        ct.ThrowIfCancellationRequested();
+        var third = await ProbeTargetAsync(client, target, 2500, ct).ConfigureAwait(false);
+        return Aggregate(first, second, third);
     }
 
     private static async Task<ProbeResult> ProbeTargetAsync(
@@ -315,7 +347,7 @@ public sealed class StrategyTester
         string Source(string service) => usable
             .SelectMany(r => r.Probes.Where(p => p.ShortName == service && p.Success)
                 .Select(p => (r.Strategy.ShortCode, Probe: p)))
-            .OrderBy(t => t.Probe.Unstable)
+            .OrderBy(t => t.Probe.StabilityRank)
             .ThenBy(t => t.Probe.LatencyMs)
             .ThenByDescending(t => t.ShortCode == best.Strategy.ShortCode)
             .Select(t => t.ShortCode).FirstOrDefault() ?? best.Strategy.ShortCode;
@@ -325,7 +357,7 @@ public sealed class StrategyTester
     internal static bool PreservesCoverage(StrategyTestResult candidate, StrategyTestResult baseline) =>
         !candidate.EngineCrashed && candidate.HasMainService &&
         baseline.Probes.Where(p => p.Success).All(p => candidate.Probes.Any(q =>
-            q.ShortName == p.ShortName && q.Success && (p.Unstable || !q.Unstable)));
+            q.ShortName == p.ShortName && q.Success && q.StabilityRank <= p.StabilityRank));
 
     public static StrategyTestResult? PickBest(IEnumerable<StrategyTestResult> results)
     {
