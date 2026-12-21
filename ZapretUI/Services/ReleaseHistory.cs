@@ -38,21 +38,35 @@ internal static class ReleaseHistory
 
     internal static string Available(AppRelease release, Version current, bool english)
     {
-        if (release.History == null) return release.Notes;
-        var text = Format(release.History, current, Version.Parse(release.Version), english);
-        return text.Length > 0 ? text : release.Notes;
+        if (release.History != null)
+        {
+            var text = Format(release.History, current, Version.Parse(release.Version), english);
+            if (text.Length > 0) return text;
+        }
+        return Localize(release.Notes, english);
+    }
+
+    private static string Localize(string notes, bool english)
+    {
+        var lines = notes.ReplaceLineEndings("\n").Split('\n');
+        // The old manifest also carries a mixed-language footer for legacy clients.
+        int end = Array.FindIndex(lines, line => line.Trim() == "Ранее · Earlier versions");
+        if (end < 0) end = lines.Length;
+        int separator = Array.FindIndex(lines, 0, end, line =>
+            line.Trim().TrimStart('#').Trim().Equals("English", StringComparison.OrdinalIgnoreCase));
+        int start = 0;
+        if (separator >= 0)
+        {
+            if (english) start = separator + 1;
+            else end = separator;
+        }
+        return string.Join("\n", lines, start, end - start).Trim().Replace("\n\n•", "\n•");
     }
 
     internal static string Format(Dictionary<string,string> history, Version? previous, Version latest, bool english)
     {
         if (!history.TryGetValue(latest.ToString(), out var current) || string.IsNullOrWhiteSpace(current)) return "";
-        string Localize(string notes)
-        {
-            var parts = notes.ReplaceLineEndings("\n").Split("\n\nEnglish\n", 2);
-            return parts[english && parts.Length == 2 ? 1 : 0].Trim().Replace("\n•", "\n\n•");
-        }
-
-        var sections = new List<string> { Localize(current) };
+        var sections = new List<string> { Localize(current, english) };
         if (previous != null)
         {
             var older = new SortedDictionary<Version,string>();
@@ -61,7 +75,7 @@ internal static class ReleaseHistory
                     v > previous && v < latest && !string.IsNullOrWhiteSpace(notes))
                     older[v] = notes;
             foreach (var (version, notes) in older.Reverse())
-                sections.Add($"ZapretUI {GitHubUpdates.Label(version)}\n\n{Localize(notes)}");
+                sections.Add($"ZapretUI {GitHubUpdates.Label(version)}\n\n{Localize(notes, english)}");
         }
         return string.Join("\n\n", sections);
     }

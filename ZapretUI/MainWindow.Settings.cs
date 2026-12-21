@@ -83,6 +83,7 @@ public partial class MainWindow
         if (_settings.Language == previous) return;
         bool saved = _settings.Save();
         if (!saved) _settings.Language = previous;
+        else RefreshReleaseNotes();
         DisplayPreferences();
         SaveHint.Text = saved ? UiText.Get("Изменения сохранены") : UiText.Get("Не удалось сохранить");
         SaveHint.Foreground = saved ? Accent : Amber;

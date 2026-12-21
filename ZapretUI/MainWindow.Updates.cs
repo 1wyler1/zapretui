@@ -19,18 +19,29 @@ public partial class MainWindow
     static readonly TimeSpan ReleaseInterval = TimeSpan.FromHours(6);
     string? _installPath;
 
-    private void InitReleases()
+    private void RefreshReleaseNotes()
     {
-
+        bool english = _settings.Language == "en";
+        string heading = english ? "What's new in " : "Что нового в ";
         var version = GitHubUpdates.Current;
-        var notes = ReleaseHistory.Installed(version, UiText.English);
+        var notes = ReleaseHistory.Installed(version, english);
         if (notes.Length > 0)
         {
-            InstalledHeading.Text = UiText.Get("Что нового в ") + GitHubUpdates.Label(version);
+            InstalledHeading.Text = heading + GitHubUpdates.Label(version);
             InstalledNotes.Text = notes;
             InstalledChanges.Visibility = Visibility.Visible;
         }
 
+        if (_available is { } release)
+        {
+            ReleaseHeading.Text = heading + GitHubUpdates.Label(Version.Parse(release.Version));
+            ReleaseNotes.Text = ReleaseHistory.Available(release, version, english);
+        }
+    }
+
+    private void InitReleases()
+    {
+        RefreshReleaseNotes();
         AutoCheck.IsChecked = _settings.CheckUpdates;
         _releaseTimer.Tick += async (_, _) =>
         {
@@ -99,8 +110,7 @@ public partial class MainWindow
                 string version=GitHubUpdates.Label(Version.Parse(r.Version));
                 ReleaseStatus.Text=UiText.Get("Доступно обновление до версии ")+version;
                 ReleaseVersionText.Text=UiText.Get("Обновить до ")+version;
-                ReleaseHeading.Text=UiText.Get("Что нового в ")+version;
-                ReleaseNotes.Text = ReleaseHistory.Available(r, GitHubUpdates.Current, UiText.English);
+                RefreshReleaseNotes();
                 InstallRelease.Content=UiText.Format($"Скачать и установить  ·  {r.Size/1048576d:F1} МБ");
                 if (notify && !IsVisible && _settings.BackgroundAlerts)
                     _tray?.ShowBalloonTip(5000,"ZapretUI",ReleaseStatus.Text+UiText.Get(" · Настройки → Обновления"),System.Windows.Forms.ToolTipIcon.Info);
