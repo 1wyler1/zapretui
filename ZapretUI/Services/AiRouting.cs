@@ -20,14 +20,15 @@ internal sealed class AiRouting : IDisposable
     internal static string Script(string[] domains, int port, int videoPort = 0, string[]? exclusions = null) =>
         "function FindProxyForURL(url,host){host=host.toLowerCase().replace(/\\.$/,'');" +
         "if(!/^(https|wss):/i.test(url))return 'DIRECT';" +
+        "var d=" + JsonSerializer.Serialize(domains) +
+        ";for(var i=0;i<d.length;i++){if(host===d[i]||dnsDomainIs(host,'.'+d[i]))return 'PROXY 127.0.0.1:" +
+        port + "';}" +
         (videoPort == 0 ? "" :
             "if(/^https:/i.test(url)&&/" + VideoRelay.Pattern + "/.test(host)){" +
             "var x=" + JsonSerializer.Serialize(exclusions ?? []) + ";" +
             "for(var j=0;j<x.length;j++)if(host===x[j]||dnsDomainIs(host,'.'+x[j]))return 'DIRECT';" +
             "return 'PROXY 127.0.0.1:" + videoPort + "; DIRECT';}") +
-        "var d=" + JsonSerializer.Serialize(domains) +
-        ";for(var i=0;i<d.length;i++){if(host===d[i]||dnsDomainIs(host,'.'+d[i]))return 'PROXY 127.0.0.1:" +
-        port + "';}return 'DIRECT';}";
+        "return 'DIRECT';}";
 
     public AiRouting(string[] domains, int port, int videoPort = 0, string[]? exclusions = null)
     {

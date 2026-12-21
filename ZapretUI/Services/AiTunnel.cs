@@ -41,7 +41,7 @@ internal sealed class AiTunnel : IDisposable
 
     internal static string Executable => Path.Combine(AppContext.BaseDirectory,"core","ai","xray.exe");
 
-    internal async Task StartCoreAsync(AiServices.Profile profile, string[] domains, CancellationToken ct)
+    internal async Task StartCoreAsync(AiServices.Profile profile, string[] domains, CancellationToken ct, string[]? desktopDomains = null)
     {
         if (domains.Length == 0) throw new AiServices.ConfigError(UiText.Get("Выберите хотя бы один сервис."));
         if (!File.Exists(Executable)) throw new AiServices.ConfigError(UiText.Get("В сборке нет core/ai/xray.exe. Пересоберите проект."));
@@ -58,7 +58,7 @@ internal sealed class AiTunnel : IDisposable
             check.Start();
             _checkPort = ((IPEndPoint)check.LocalEndpoint).Port;
         }
-        var config = AiServices.Config(profile,domains,Port,_checkPort);
+        var config = AiServices.Config(profile,domains,Port,_checkPort,desktopDomains);
         var info = new ProcessStartInfo(Executable,"run -c stdin:")
         {
             WorkingDirectory = Path.GetDirectoryName(Executable)!,
@@ -72,7 +72,7 @@ internal sealed class AiTunnel : IDisposable
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         child.OutputDataReceived += (_, e) =>
         {
-            if (!_disposing && ObservedRoute(e.Data,domains) is { } name && seen.Add(name))
+            if (!_disposing && ObservedRoute(e.Data,desktopDomains ?? domains) is { } name && seen.Add(name))
                 RouteSeen?.Invoke(name);
         };
         child.BeginOutputReadLine();
@@ -96,19 +96,20 @@ internal sealed class AiTunnel : IDisposable
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
     }
 
-    internal async Task StartAsync(AiServices.Profile profile, string[] domains, Action enableRoutes, CancellationToken ct)
+    internal async Task StartAsync(AiServices.Profile profile, string[] domains, Action enableRoutes, CancellationToken ct, string[]? desktopDomains = null)
     {
-        await StartCoreAsync(profile, domains, ct);
+        desktopDomains ??= domains;
+        await StartCoreAsync(profile, domains, ct, desktopDomains);
         ct.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposing, this);
         enableRoutes();
-        if (AiDesktop.Selected(domains))
+        if (AiDesktop.Selected(desktopDomains))
         {
             try
             {
-                _desktop = AiDesktop.Apply(domains);
+                _desktop = AiDesktop.Apply(desktopDomains);
                 if (!_desktop) throw new AiServices.ConfigError(UiText.Get("Не удалось активировать маршрут приложения."));
-                await AiDesktop.VerifyAsync(domains,ct);
+                await AiDesktop.VerifyAsync(desktopDomains,ct);
                 ct.ThrowIfCancellationRequested();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SocketException)

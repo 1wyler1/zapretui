@@ -71,6 +71,24 @@ void Reject(Action action,string test)
         Check(!HealthCheck.DomainLists(a,b).Warning,"lists independent");
     } finally { lists.Delete(true); }
 }
+{
+    Check(VpnSites.Selected(new AppSettings()).Length==0,"custom route default empty");
+    Check(VpnSites.TryParse("https://EXAMPLE.org/path?key=secret#token\r\nexample.org.\n\nфото.рф",out var custom,out _) &&
+        custom.Length==2 && custom.Contains("example.org") && custom.Any(x=>x.StartsWith("xn--")),"URL, IDN and duplicates");
+    foreach(var invalid in new[]{"javascript:alert(1)","127.0.0.1","*.example.org","https://a:b@site.com","site.com:8080","localhost","site.local","my site.com","a..b","foo_bar.net","[::1]"})
+        Check(!VpnSites.TryParse("normal.org\n"+invalid,out var none,out int err) && err==2 && none.Length==0,"invalid custom domain "+invalid);
+    Check(VpnSites.TryParse("  \r\n",out var cleared,out _) && cleared.Length==0,"remove all");
+    Check(!VpnSites.TryParse(string.Join("\n",Enumerable.Range(0,101).Select(i=>$"site{i}.org")),out _,out int excess) && excess==-1,"limit custom domains");
+    var saved=JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(new AppSettings{AiSelectedSites=[],VpnCustomDomains=custom}))!;
+    Check(VpnSites.Selected(saved).SequenceEqual(custom) && saved.AiSelectedSites!.Length==0,"custom-only settings");
+    var profile=AiServices.Parse("trojan://test@vpn.example.invalid:443");
+    var cfg=AiServices.Config(profile,["chatgpt.com","example.org"],10801,10802,[]);
+    Check(cfg.Contains("domain:example.org") && !cfg.Contains("dokodemo-door"),"custom domains never create desktop listeners");
+    var mix=AiServices.DomainsFor([AiServices.Sites[0]]);
+    var mixedVpn=AiServices.Config(profile,[..mix,"example.org"],10801,10802,mix);
+    Check(mixedVpn.Contains("domain:example.org") && mixedVpn.Contains("dokodemo-door"),"AI plus custom");
+    Check(AiTunnel.ObservedRoute("test accepted //example.org:443 [local -> vpn]",mix)==null,"custom routes not logged");
+}
 // Diagnostics use synthetic state. A report must never contain arbitrary proxy URLs or paths.
 {
     Check(HealthCheck.Engine(false,0).Neutral,"idle engine normal");
@@ -125,6 +143,45 @@ void Reject(Action action,string test)
 }
 using(var tgTest=new TelegramWsProxy())
 {
+    var clock=new TelegramTestClock();
+    var warnings=new System.Collections.Concurrent.ConcurrentQueue<string>();
+    tgTest.LogReceived+=warnings.Enqueue;
+    tgTest.RecordDirectTimeout(new CancellationToken(true),clock);
+    Check(tgTest.TimeoutSnapshot().Count==0 && warnings.IsEmpty,"cancel is not a Telegram timeout");
+    Parallel.For(0,1000,_=>tgTest.RecordDirectTimeout(default,clock));
+    Check(tgTest.TimeoutSnapshot().Count==1000 && warnings.IsEmpty,"concurrent timeout burst silent");
+    tgTest.RelayOpened(default);
+    tgTest.RelayOpened(default);
+    tgTest.RelayClosed(default);
+    for(int i=0;i<90;i++)
+    {
+        clock.Seconds+=8;
+        tgTest.RecordDirectTimeout(default,clock);
+    }
+    Check(tgTest.TimeoutSnapshot().Count==1090 && warnings.IsEmpty,"one working relay suppresses warnings");
+    tgTest.RelayClosed(default);
+    tgTest.RecordDirectTimeout(default,clock);
+    clock.Seconds+=300;
+    tgTest.RecordDirectTimeout(default,clock);
+    Check(warnings.IsEmpty,"isolated timeouts silent");
+    for(int i=0;i<3;i++){
+        clock.Seconds+=10;
+        Parallel.For(0,25,_=>tgTest.RecordDirectTimeout(default,clock));
+        Check(warnings.Count==(i==2?1:0),"outage threshold");
+    }
+    clock.Seconds+=8;
+    tgTest.RecordDirectTimeout(default,clock);
+    Check(warnings.Count==1,"outage warning once");
+    tgTest.RelayOpened(default);
+    tgTest.RelayClosed(default);
+    for(int i=0;i<5;i++){
+        clock.Seconds+=8;
+        tgTest.RecordDirectTimeout(default,clock);
+    }
+    Check(warnings.Count==2,"recovery re-arms outage report");
+    tgTest.ClearTimeouts();
+    tgTest.RecordDirectTimeout(default,clock);
+    Check(tgTest.TimeoutSnapshot().Count==1 && warnings.Count==2,"clear resets timeout counter");
     int notices=0;
     Parallel.For(0,1000,_=>{if(tgTest.FirstDirectNotice())Interlocked.Increment(ref notices);});
     Check(notices==1,"parallel direct notifications");
@@ -614,4 +671,11 @@ sealed class SequenceHandler(HttpResponseMessage[] responses):HttpMessageHandler
     private int _i;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct) =>
         Task.FromResult(responses[_i++]);
+}
+
+internal sealed class TelegramTestClock : TimeProvider
+{
+    public long Seconds;
+    public override long TimestampFrequency => 1;
+    public override long GetTimestamp() => Seconds;
 }

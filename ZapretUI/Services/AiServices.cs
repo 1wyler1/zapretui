@@ -206,13 +206,13 @@ internal static class AiServices
             settings = new { servers = new[] { new { address = server.IdnHost, port = server.Port, method, password } } } });
     }
 
-    internal static string Config(Profile profile, string[] domains, int port, int? checkPort = null) =>
+    internal static string Config(Profile profile, string[] domains, int port, int? checkPort = null, string[]? desktopDomains = null) =>
         JsonSerializer.Serialize(new
         {
             log = new { loglevel = "warning" },
             inbounds = new[] { new { listen = "127.0.0.1", port, protocol = "http", tag = "local" },
                 new { listen = "127.0.0.1", port = checkPort ?? 0, protocol = "http", tag = "diagnostic" }
-            }.Take(checkPort.HasValue ? 2 : 1).Cast<object>().Concat(AiDesktop.Listeners(domains)),
+            }.Take(checkPort.HasValue ? 2 : 1).Cast<object>().Concat(AiDesktop.Listeners(desktopDomains ?? domains)),
             outbounds = new object[] { new { protocol = "blackhole", tag = "deny" }, profile.Outbound },
             routing = new { domainStrategy = "AsIs", rules = new[] {
                 new { type = "field", domain = domains.Select(d => "domain:" + d).ToArray(),

@@ -84,6 +84,9 @@ public partial class MainWindow : Window
         ContentRendered += StartIntro;
 
         _settings = settings;
+        _customSites=VpnSites.Selected(_settings);
+        VpnSiteInput.TextChanged += (_, _) => UpdateVpnSaveLabel();
+        RefreshVpnSiteAction();
         string[] art = ["gemini-color", "openai", "claude-color", "aistudio"];
         for (int i = 0; i < AiServices.Sites.Length; i++)
         {
@@ -267,7 +270,7 @@ public partial class MainWindow : Window
         QuickPower.Visibility = tab == RightTab.Home || preview ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = tab switch
         {
-            RightTab.Home => UiText.Get("Главная"), RightTab.Strategies => UiText.Get("Стратегии"), RightTab.Ai => UiText.Get("Нейросети"),
+            RightTab.Home => UiText.Get("Главная"), RightTab.Strategies => UiText.Get("Стратегии"), RightTab.Ai => "AI Services",
             RightTab.Domains => UiText.Get("Домены"), RightTab.Log => UiText.Get("Журнал"), RightTab.Statistics => UiText.Get("Статистика"), _ => UiText.Get("Настройки")
         };
         void Highlight(Button button, RightTab target)
@@ -690,6 +693,7 @@ public partial class MainWindow : Window
         {
             _pendingLog.Clear();
             _supportEvents.Clear();
+            _tgProxy.ClearTimeouts();
         }
         LogBox.Clear();
         _logLength = 0;
@@ -1116,7 +1120,7 @@ public partial class MainWindow : Window
         _settings.AiNoticeAccepted = true;
         bool saved = _settings.Save();
         SwitchTab(RightTab.Ai);
-        AddProfile.Focus();
+        (_rows.Length == 0 ? ServerRow : AddProfile).Focus();
         if (!saved) AiMessage(UiText.Get("Не удалось сохранить настройки. При следующем запуске памятка может появиться снова."), true);
     }
 
@@ -1149,9 +1153,11 @@ public partial class MainWindow : Window
     private void ShowAiPage(FrameworkElement page)
     {
         if (page == AiHome) _subscriptionTask?.Cancel();
+        VpnSitesPage.Visibility = page == VpnSitesPage ? Visibility.Visible : Visibility.Collapsed;
         AiHome.Visibility = page == AiHome ? Visibility.Visible : Visibility.Collapsed;
         AiList.Visibility = page == AiList ? Visibility.Visible : Visibility.Collapsed;
         AiImport.Visibility = page == AiImport ? Visibility.Visible : Visibility.Collapsed;
+        if (page != VpnSitesPage) VpnSiteInput.Clear();
         if (page != AiImport) VpnKey.Clear();
         if (page != AiList) ServerSearch.Clear();
         if (page == AiList)
@@ -1251,6 +1257,8 @@ public partial class MainWindow : Window
         bool active = _tunnel?.Running == true, busy = _aiTask != null || _subscriptionTask != null;
         UpdateFeedControls();
         AddProfile.IsEnabled = Servers.IsEnabled = PasteKey.IsEnabled = LoadKey.IsEnabled = VpnKey.IsEnabled = SitesGrid.IsEnabled = !active && !busy;
+        SaveVpnSites.IsEnabled = !busy;
+        UpdateVpnSaveLabel();
         TestAi.IsEnabled = active && !busy;
         AiConnect.Content = active ? UiText.Get("Отключить") : busy ? UiText.Get("Отменить") : _profile == null ? UiText.Get("Добавить сервер") : UiText.Get("Подключить");
         AiWave.SetMode(busy ? ConnectionWave.Mode.Testing : active ? ConnectionWave.Mode.Online : ConnectionWave.Mode.Idle);
@@ -1260,7 +1268,7 @@ public partial class MainWindow : Window
         ServerRow.IsEnabled = !active && !busy;
 
         AiState.Text = _subscriptionTask != null ? UiText.Get("Загрузка…") : busy ? UiText.Get("Проверка…") : active ? UiText.Get("Подключено") : UiText.Get("Отключено");
-        GeminiState.Text = busy ? UiText.Get("Подключение…") : active ? UiText.Get("Подключено") : UiText.Get("VPN для нейросетей");
+        GeminiState.Text = busy ? UiText.Get("Подключение…") : active ? UiText.Get("Подключено") : UiText.Get("VPN для сайтов и ИИ");
         AiState.Foreground = GeminiState.Foreground = busy ? Amber : active ? Accent : TelemetryGray;
     }
 
@@ -1581,7 +1589,7 @@ public partial class MainWindow : Window
     private async Task ConnectAiAsync()
     {
         var sites = Selection();
-        if (sites.Length == 0) { AiMessage(UiText.Get("Выберите хотя бы один сервис."), true); return; }
+        if (sites.Length == 0 && _customSites.Length == 0) { AiMessage(UiText.Get("Выберите сервис или добавьте домен."), true); return; }
         if (!AcquireAi()) { AiMessage(UiText.Get("Другой экземпляр ZapretUI управляет VPN."), true); return; }
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         _aiTask = cancel;
@@ -1605,7 +1613,8 @@ public partial class MainWindow : Window
                 AiMessage(UiText.Get("Ядро VPN завершило работу. Проверьте ключ и транспорт."), true);
             });
             var domains = AiServices.DomainsFor(sites);
-            await tunnel.StartAsync(_profile!, domains, () => EnableVpnRoutes(domains), cancel.Token);
+            var routes=domains.Union(_customSites,StringComparer.OrdinalIgnoreCase).ToArray();
+            await tunnel.StartAsync(_profile!, routes, () => EnableVpnRoutes(routes), cancel.Token, domains);
             cancel.Token.ThrowIfCancellationRequested();
             if (sites.Contains(AiServices.Sites[0]))
                 AppendLog(UiText.Get("[AI / Gemini + Antigravity] Включены API Antigravity, WAA и Signaler. Перезапустите Antigravity."));
@@ -1613,7 +1622,7 @@ public partial class MainWindow : Window
                 AppendLog(UiText.Get("[AI / OpenAI] Маршрут приложений включён. HTTPS и WebSocket · TCP 443."));
             if (AiDesktop.HasAntigravityProxy(domains))
                 AiMessage((UiText.English ? "VPN connected. " : "VPN подключён. ") + AntigravityProxyWarning, true);
-            else AiMessage(UiText.Get("Включено для ") + string.Join(", ", sites.Select(s => s.Label)) +
+            else AiMessage(UiText.Get("Включено для ") + string.Join(", ", sites.Select(s => s.Label).Concat(_customSites.Length>0 ? new[]{CustomLabel} : Array.Empty<string>())) +
                 UiText.Get(". Маршрут действует для новых соединений."));
         }
         catch (Exception ex)
@@ -1653,6 +1662,11 @@ public partial class MainWindow : Window
         try
         {
             var selected = Selection();
+            if(selected.Length==0)
+            {
+                AiMessage(UiText.Get("Проверка доступна для встроенных сервисов. Свои сайты откройте в браузере."));
+                return;
+            }
             var probes = selected.Select(s => Test(s.Name, s.Domains[0])).ToList();
             var domains = AiServices.DomainsFor(selected);
             if (AiDesktop.HasAntigravityProxy(domains))
