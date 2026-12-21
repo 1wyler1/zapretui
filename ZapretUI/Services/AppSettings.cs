@@ -54,7 +54,7 @@ public sealed class AppSettings
         {
             if (File.Exists(SettingsPath))
             {
-                string json = File.ReadAllText(SettingsPath);
+                string json = System.Text.Encoding.UTF8.GetString(SafeFiles.Read(SettingsPath,1024*1024)).TrimStart('\uFEFF');
                 return JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
             }
         }
@@ -69,14 +69,11 @@ public sealed class AppSettings
     {
         try
         {
-            string? dir = Path.GetDirectoryName(SettingsPath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
+            using var lease = SafeFiles.Guard(SettingsPath);
             var temp = SettingsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this, Options));
+                SafeFiles.Create(temp, JsonSerializer.SerializeToUtf8Bytes(this, Options));
                 File.Move(temp, SettingsPath, true);
                 return true;
             }

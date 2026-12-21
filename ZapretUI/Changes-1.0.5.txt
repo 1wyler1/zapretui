@@ -1,0 +1,36 @@
+Безопасность и надёжность
+
+• Интерфейс и автозапуск работают без прав администратора. Стратегиями и записями hosts управляет отдельная служба Windows.
+• Личные списки доменов переносятся из папки установки в профиль пользователя.
+
+• Перед запуском проверяем целостность движка, библиотек и служебных списков. При повреждении файлов диагностика предложит переустановку.
+• Мост Telegram принимает подключения только к сетям Telegram. Число одновременных подключений ограничено.
+• Усилена проверка VPN-подписок и параметров XHTTP. Проверяем, что локальные порты принадлежат Xray.
+• Установщик и служба проверяют права доступа ко всей цепочке папок. При записи приложение блокирует переименование родительских папок. При удалении приложение пытается восстановить собственные изменения сети.
+
+Обновление со старых версий
+
+• Если прежняя папка не подходит для службы, установщик предложит новую в Program Files. Личные списки перенесутся при первом запуске.
+
+• Служебные файлы разделены по версиям. Ваши домены и подписки сохраняются.
+• В журнале названия стратегий совпадают со списком. Исправлена обработка первого домена в старых списках UTF-8.
+• Диагностика выявляет пересечения доменов с исключениями и VPN и проверяет путь автозапуска.
+
+English
+Security and reliability
+
+• The interface and startup run without administrator privileges. A Windows service manages strategies and hosts entries.
+• Personal domain lists move from the installation folder to your user profile.
+
+• Engine files, libraries and managed lists are checked before launch. Diagnostics recommends reinstalling if files are damaged.
+• The Telegram bridge is limited to Telegram networks and caps concurrent connections.
+• Stronger VPN subscription and XHTTP validation. The app verifies ownership of Xray listening ports.
+• Setup and the service check permissions on parent directories. The app prevents parent directories from being renamed during protected writes. Uninstall attempts to restore network changes made by ZapretUI.
+
+Upgrading from older versions
+
+• If the old folder is unsuitable for the service, setup suggests a new location in Program Files. Personal lists move on first launch.
+
+• Each release uses separate runtime files. Your domains and subscriptions are preserved.
+• Strategy labels in logs match the list. Fixed the first domain in legacy UTF-8 lists.
+• Diagnostics detects exclusions and VPN overlaps and checks the startup path.

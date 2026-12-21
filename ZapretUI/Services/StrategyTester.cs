@@ -93,7 +93,7 @@ public sealed class StrategyTester
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (!await runner.StartForTestAsync(strategy.Args, gameFilter, telegramBypass, ct).ConfigureAwait(false))
+        if (!await runner.StartForTestAsync(strategy, gameFilter, telegramBypass, ct).ConfigureAwait(false))
         {
             return new StrategyTestResult(
                 strategy,

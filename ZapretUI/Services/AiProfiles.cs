@@ -45,13 +45,18 @@ internal sealed class AiProfiles
     {
         _path = path ?? UserDataPaths.Profiles;
         if (!File.Exists(_path)) return;
-        byte[] cipher = File.ReadAllBytes(_path);
+        byte[] cipher = SafeFiles.Read(_path,32*1024*1024);
         byte[] clear = ProtectedData.Unprotect(cipher, null, DataProtectionScope.CurrentUser);
         try
         {
             var state = JsonSerializer.Deserialize<State>(clear) ?? throw new InvalidDataException();
-            if (state.Records.Length > 256 || state.Index < -1 || state.Index >= state.Records.Length ||
-                state.Records.Any(e => string.IsNullOrWhiteSpace(e.Key) || string.IsNullOrWhiteSpace(e.Label)))
+            if (state.Records == null || state.Records.Length > 256 || state.Index < -1 || state.Index >= state.Records.Length ||
+                state.Records.Any(e => e == null || string.IsNullOrWhiteSpace(e.Key) || string.IsNullOrWhiteSpace(e.Label)))
+                throw new InvalidDataException();
+            if (state.Feeds is { } feeds && (feeds.Length > 256 || feeds.Any(f => f == null || f.Id <= 0 ||
+                string.IsNullOrWhiteSpace(f.Address) || AiSubscription.Address(f.Address).AbsoluteUri != f.Address)
+                || feeds.Select(f=>f.Id).Distinct().Count()!=feeds.Length)) throw new InvalidDataException();
+            if (state.Records.Any(e => e.Source != 0 && state.Feeds?.Any(f => f.Id == e.Source) != true))
                 throw new InvalidDataException();
             _data = state;
             _revision = SHA256.HashData(cipher);
@@ -66,15 +71,15 @@ internal sealed class AiProfiles
         try { cipher = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        using var guard = File.Open(_path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        if (File.Exists(_path) ? _revision == null || !_revision.SequenceEqual(SHA256.HashData(File.ReadAllBytes(_path)))
+        using var lease = SafeFiles.Guard(_path);
+        using var guard = SafeFiles.LockFile(_path + ".lock");
+        if (File.Exists(_path) ? _revision == null || !_revision.SequenceEqual(SHA256.HashData(SafeFiles.Read(_path,32*1024*1024)))
                               : _revision != null)
             throw new AiServices.ConfigError(UiText.Get("Список изменён в другом окне. Перезапустите приложение."));
         string temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temp,cipher);
+            SafeFiles.Create(temp,cipher);
             File.Move(temp,_path,true);
             _revision = SHA256.HashData(cipher);
             _data = next;

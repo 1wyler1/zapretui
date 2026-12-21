@@ -211,18 +211,6 @@ public sealed class AiServerView : INotifyPropertyChanged
     }
 
     // A downloaded list must not trigger automatic TCP probes against local services.
-    private static bool PublicEndpoint(IPAddress address)
-    {
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        var b = address.GetAddressBytes();
-        if (b.Length == 16) return (b[0] & 0xe0) == 0x20;
-        return b[0] is not (0 or 10 or 127 or >= 224)
-            && !(b[0] == 169 && b[1] == 254)
-            && !(b[0] == 172 && b[1] is >= 16 and <= 31)
-            && !(b[0] == 192 && b[1] == 168)
-            && !(b[0] == 100 && b[1] is >= 64 and <= 127);
-    }
-
     internal static async Task<int?> MeasureAsync((string Host,int Port) endpoint,CancellationToken ct,bool publicOnly=false)
     {
         if(string.IsNullOrEmpty(endpoint.Host)||endpoint.Port is <1 or >65535 || ct.IsCancellationRequested)return null;
@@ -231,7 +219,7 @@ public sealed class AiServerView : INotifyPropertyChanged
         try
         {
             var ips=await Dns.GetHostAddressesAsync(endpoint.Host,timer.Token);
-            if (publicOnly) ips = ips.Where(PublicEndpoint).ToArray();
+            if (publicOnly) ips = ips.Where(NetworkPolicy.Public).ToArray();
             if (ips.Length == 0) return null;
             using var client=new TcpClient();
             var clock=Stopwatch.StartNew();

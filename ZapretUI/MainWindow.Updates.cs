@@ -34,7 +34,7 @@ public partial class MainWindow
 
         if (_available is { } release)
         {
-            ReleaseHeading.Text = heading + GitHubUpdates.Label(Version.Parse(release.Version));
+            ReleaseHeading.Text = heading + GitHubUpdates.Label(GitHubUpdates.PublicVersion(Version.Parse(release.Version)));
             ReleaseNotes.Text = ReleaseHistory.Available(release, version, english);
         }
     }
@@ -107,7 +107,7 @@ public partial class MainWindow
             }
             else
             {
-                string version=GitHubUpdates.Label(Version.Parse(r.Version));
+                string version=GitHubUpdates.Label(GitHubUpdates.PublicVersion(Version.Parse(r.Version)));
                 ReleaseStatus.Text=UiText.Get("Доступно обновление до версии ")+version;
                 ReleaseVersionText.Text=UiText.Get("Обновить до ")+version;
                 RefreshReleaseNotes();
@@ -198,10 +198,12 @@ public partial class MainWindow
         if (_installPath is not { } path || _available is not { } r) return;
         try
         {
+            using var directoryLocks=SafeFiles.Guard(path);
+            SafeFiles.Check(path);
             using var locked=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
             if (locked.Length!=r.Size || !Convert.ToHexString(SHA256.HashData(locked)).Equals(r.Sha256,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
-            var info=new ProcessStartInfo(path){UseShellExecute=false,WorkingDirectory=Environment.SystemDirectory};
+            var info=new ProcessStartInfo(path){UseShellExecute=true,Verb="runas",WorkingDirectory=Environment.SystemDirectory};
             foreach(var arg in new[]{"/SILENT","/NORESTART","/ZAPRETUPDATE=1","/DIR="+Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)})
                 info.ArgumentList.Add(arg);
             using var setup=Process.Start(info) ?? throw new IOException();

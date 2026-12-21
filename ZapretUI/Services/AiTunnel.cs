@@ -39,17 +39,20 @@ internal sealed class AiTunnel : IDisposable
             host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
     }
 
-    internal static string Executable => Path.Combine(AppContext.BaseDirectory,"core","ai","xray.exe");
+    internal static string Executable => Path.Combine(ZapretRunner.RuntimePath(AppContext.BaseDirectory),"ai","xray.exe");
 
     internal async Task StartCoreAsync(AiServices.Profile profile, string[] domains, CancellationToken ct, string[]? desktopDomains = null)
     {
         if (domains.Length == 0) throw new AiServices.ConfigError(UiText.Get("Выберите хотя бы один сервис."));
         if (!File.Exists(Executable)) throw new AiServices.ConfigError(UiText.Get("В сборке нет core/ai/xray.exe. Пересоберите проект."));
+        SafeFiles.Check(Executable);
         using var exe = new FileStream(Executable,FileMode.Open,FileAccess.Read,FileShare.Read,65536,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (Convert.ToHexString(await SHA256.HashDataAsync(exe, ct)) !=
             "1CA7A2CF61BA2C5D20B21A80D405B57933939751081CB289F07BD8DDF7CC3185")
             throw new AiServices.ConfigError(UiText.Get("Контрольная сумма ядра не совпала. Запуск отменён."));
+        // Reserve both listeners throughout DNS resolution.
+        string config;
         using (var probe = new TcpListener(IPAddress.Loopback, 0))
         {
             probe.Start();
@@ -57,8 +60,9 @@ internal sealed class AiTunnel : IDisposable
             using var check = new TcpListener(IPAddress.Loopback, 0);
             check.Start();
             _checkPort = ((IPEndPoint)check.LocalEndpoint).Port;
+            config = AiServices.Config(profile,domains,Port,_checkPort,desktopDomains);
+            config = await NetworkPolicy.PinEndpoints(config,profile.Subscription,ct);
         }
-        var config = AiServices.Config(profile,domains,Port,_checkPort,desktopDomains);
         var info = new ProcessStartInfo(Executable,"run -c stdin:")
         {
             WorkingDirectory = Path.GetDirectoryName(Executable)!,
@@ -80,12 +84,15 @@ internal sealed class AiTunnel : IDisposable
         _ = DrainAsync(child.StandardError.BaseStream);
         await child.StandardInput.WriteAsync(config.AsMemory(),ct);
         child.StandardInput.Close();
+        var expected = AiDesktop.For(desktopDomains ?? domains)
+            .Select(t => new IPEndPoint(IPAddress.Parse(t.Address),443))
+            .Append(new IPEndPoint(IPAddress.Loopback,Port))
+            .Append(new IPEndPoint(IPAddress.Loopback,_checkPort)).ToArray();
         for (int i=0; i<60 && !child.HasExited; i++)
         {
             ct.ThrowIfCancellationRequested();
-            using var socket = new TcpClient();
-            try { await socket.ConnectAsync(IPAddress.Loopback,Port,ct); return; }
-            catch (SocketException) { await Task.Delay(75,ct); }
+            if (ListenerOwner.Owns(child.Id,expected) && !child.HasExited) return;
+            await Task.Delay(75,ct);
         }
         throw new AiServices.ConfigError(UiText.Get("Ядро не запустилось. Проверьте параметры ключа и его транспорт."));
     }
@@ -107,7 +114,7 @@ internal sealed class AiTunnel : IDisposable
         {
             try
             {
-                _desktop = AiDesktop.Apply(desktopDomains);
+                _desktop = BrokerClient.ApplyDesktop(desktopDomains,_process!.Id);
                 if (!_desktop) throw new AiServices.ConfigError(UiText.Get("Не удалось активировать маршрут приложения."));
                 await AiDesktop.VerifyAsync(desktopDomains,ct);
                 ct.ThrowIfCancellationRequested();
@@ -137,7 +144,7 @@ internal sealed class AiTunnel : IDisposable
         _disposing = true;
         try
         {
-            if (_desktop) AiDesktop.Clear();
+            if (_desktop) BrokerClient.ClearDesktop();
         }
         finally
         {

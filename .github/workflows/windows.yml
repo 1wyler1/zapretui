@@ -9,6 +9,8 @@ on:
       - 'ZapretUI/**'
       - 'EngineSource/**'
       - 'Checks/**'
+      - 'Broker/**'
+      - 'BrokerChecks/**'
       - 'Build.ps1'
       - 'setup.iss'
       - 'dependencies.sha256'
@@ -38,6 +40,8 @@ jobs:
             11.0.100
       - name: Run local checks
         run: dotnet run --project Checks -c Release
+      - name: Service protocol tests
+        run: dotnet run --project BrokerChecks -c Release
       - name: Install verified Inno Setup 7.1.1
         run: |
           $file = Join-Path $env:RUNNER_TEMP 'inno.exe'

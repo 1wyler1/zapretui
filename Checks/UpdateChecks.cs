@@ -43,6 +43,22 @@ internal static class UpdateChecks
         check(ReleaseHistory.Available(legacy,current,true)=="Section\n• Text","legacy EN only");
         check(ReleaseHistory.Available(legacy with {History=new()},current,true)=="Section\n• Text","empty history fallback");
         check(ReleaseHistory.Available(found,previous!,true)=="latest\n\nZapretUI 1.0.4\n\nmissed","all skipped EN only");
+        var five = new Version(1,0,5);
+        check(ReleaseHistory.Previous("1.0.5|1.0.45.0",five)==latest,"45 precedes 5");
+        check(ReleaseHistory.Previous("1.0.45|1.0.5.0",latest)==null,"5 never downgrades to 45");
+        check(GitHubUpdates.Verify(signedHistory,five,pub)==null,"live 45 not offered after 5");
+        var bridge = r with {Version="1.0.50",History=new() {
+            ["1.0.50"]="five",["1.0.45"]="prior",["1.0.4"]="four" }};
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(bridge);
+        var manifest=JsonSerializer.SerializeToUtf8Bytes(new {Data=bytes,Signature=key.SignData(bytes,HashAlgorithmName.SHA256)});
+        check(Version.Parse(bridge.Version)>latest && GitHubUpdates.Verify(manifest,latest,pub)!=null,"legacy update offered");
+        check(GitHubUpdates.Verify(manifest,five,pub)==null,"no bridge loop");
+        check(ReleaseHistory.Available(bridge,latest,false)=="five","45 to 5 only current notes");
+        check(ReleaseHistory.Available(bridge,new(1,0,3),false)=="five\n\nZapretUI 1.0.45\n\nprior\n\nZapretUI 1.0.4\n\nfour","legacy history order");
+        check(GitHubUpdates.Compare(new(1,0,4),latest)<0 && GitHubUpdates.Compare(latest,five)<0,"public order 4 < 45 < 5");
+        check(GitHubUpdates.PublicVersion(new(1,0,51))==new Version(1,0,6) && GitHubUpdates.PublicVersion(new(1,0,55))==new Version(1,0,10),"future tags");
+        check(ReleaseHistory.Available(bridge with { Version="1.0.51", History=new() { ["1.0.51"]="six",["1.0.50"]="five",["1.0.45"]="prior" } },latest,false)=="six\n\nZapretUI 1.0.5\n\nfive","future history");
+        check(GitHubUpdates.Compare(new(1,0,6),five)>0 && GitHubUpdates.Compare(new(1,1,0),five)>0,"next release");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}

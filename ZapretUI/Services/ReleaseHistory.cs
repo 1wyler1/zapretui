@@ -10,7 +10,7 @@ internal static class ReleaseHistory
         if (parts.Length != 2 || parts[0] != GitHubUpdates.Label(current) ||
             !Version.TryParse(parts[1], out var old) || old.Build < 0) return null;
         var version = new Version(old.Major, old.Minor, old.Build);
-        return version < current ? version : null;
+        return GitHubUpdates.Compare(version,current)<0 ? version : null;
     }
 
     internal static string Installed(Version current, bool english)
@@ -40,7 +40,11 @@ internal static class ReleaseHistory
     {
         if (release.History != null)
         {
-            var text = Format(release.History, current, Version.Parse(release.Version), english);
+            var history = new Dictionary<string,string>();
+            foreach (var (number, notes) in release.History)
+                if (Version.TryParse(number, out var wire))
+                    history[GitHubUpdates.PublicVersion(wire).ToString()] = notes;
+            var text = Format(history, current, GitHubUpdates.PublicVersion(Version.Parse(release.Version)), english);
             if (text.Length > 0) return text;
         }
         return Localize(release.Notes, english);
@@ -69,10 +73,10 @@ internal static class ReleaseHistory
         var sections = new List<string> { Localize(current, english) };
         if (previous != null)
         {
-            var older = new SortedDictionary<Version,string>();
+            var older = new SortedDictionary<Version,string>(Comparer<Version>.Create(GitHubUpdates.Compare));
             foreach (var (key, notes) in history)
                 if (Version.TryParse(key, out var v) && v.Build >= 0 && v.Revision < 0 &&
-                    v > previous && v < latest && !string.IsNullOrWhiteSpace(notes))
+                    GitHubUpdates.Compare(v,previous)>0 && GitHubUpdates.Compare(v,latest)<0 && !string.IsNullOrWhiteSpace(notes))
                     older[v] = notes;
             foreach (var (version, notes) in older.Reverse())
                 sections.Add($"ZapretUI {GitHubUpdates.Label(version)}\n\n{Localize(notes, english)}");

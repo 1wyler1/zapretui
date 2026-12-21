@@ -1,381 +1,178 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 
 namespace ZapretUI.Services;
 
-public sealed class ZapretRunner : IDisposable
+public sealed class ZapretRunner : RunnerPaths, IDisposable
 {
-    private readonly object _sync = new();
-    private Process? _process;
-    private JobObject? _job;
-
-    public string CoreDir { get; }
-    public string BinDir { get; }
-    public string ListsDir { get; }
-    public string LuaDir { get; }
-    public string WinwsExePath { get; }
-
-    public bool IsRunning
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return _process is { HasExited: false };
-            }
-        }
-    }
-
-    public int? CurrentPid
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return _process is { HasExited: false } p ? p.Id : null;
-            }
-        }
-    }
-
-    private TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    // Older builds may not emit the Lua startup line. Retain the former startup delay as a fallback.
-    internal async Task WaitForReadyAsync(CancellationToken ct)
-    {
-        try { await _ready.Task.WaitAsync(TimeSpan.FromMilliseconds(700), ct).ConfigureAwait(false); }
-        catch (TimeoutException) { }
-    }
-
-    internal const int DllInitializationFailed = unchecked((int)0xC0000142);
+    private readonly object _sync=new();
+    private readonly string _installRoot;
+    private bool _imported;
+    private readonly System.Threading.Timer _monitor;
+    private int _pid;
     private int? _exitCode;
-
-    internal async Task<bool> StartForTestAsync(string[] args, bool game, bool telegram, CancellationToken ct)
-    {
-        for (int attempt = 0; ; attempt++)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (Start(args, game, telegram))
-                await WaitForReadyAsync(ct).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            lock (_sync)
-            {
-                if (_process is { HasExited: false }) return true;
-                if (_process is { HasExited: true } exited) _exitCode = exited.ExitCode;
-                if (attempt != 0 || _exitCode != DllInitializationFailed) return false;
-            }
-            EmitLog(UiText.Get("[ТЕСТ] Windows не удалось загрузить библиотеку движка (0xC0000142). Повторяю запуск один раз."));
-            await Task.Delay(650, ct).ConfigureAwait(false);
-        }
-    }
-
-    public string? LastError { get; private set; }
-
+    private bool _disposed;
+    public bool IsRunning => Volatile.Read(ref _pid)>0;
+    public int? CurrentPid => Volatile.Read(ref _pid) is >0 and var pid ? pid : null;
+    public string? LastError {get;private set;}
+    internal const int DllInitializationFailed=unchecked((int)0xC0000142);
     public event Action<string>? LogReceived;
     public event Action<bool>? StateChanged;
 
-    public ZapretRunner()
+    public ZapretRunner() : this(AppContext.BaseDirectory,Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"1wyler1","ZapretUI","lists")) {}
+    internal ZapretRunner(string root,string? lists=null):base(root, lists??Path.Combine(root,"core","lists"))
     {
-        CoreDir = Path.Combine(AppContext.BaseDirectory, "core");
-        BinDir = Path.Combine(CoreDir, "bin");
-        ListsDir = Path.Combine(CoreDir, "lists");
-        LuaDir = Path.Combine(CoreDir, "lua");
-        WinwsExePath = Path.Combine(BinDir, "winws2.exe");
+        _installRoot=root;
+        _imported=lists==null || File.Exists(Path.Combine(UserListsDir,".migrated"));
+        _monitor=new System.Threading.Timer(_=>Refresh(),null,Timeout.Infinite,Timeout.Infinite);
     }
 
-    public bool Start(string[] argsTemplate, bool gameFilterEnabled, bool telegramEnabled = true)
+    private void EmitLog(string line)=>LogReceived?.Invoke($"[{DateTime.Now:HH:mm:ss}] {line}");
+
+    private bool Request(BrokerRequest command)
     {
-        Stop();
-        lock (_sync) _exitCode = null;
-        LastError = null;
-
-        if (!File.Exists(WinwsExePath))
-        {
-            EmitLog(UiText.Format($"[ОШИБКА] Не найден файл движка: {WinwsExePath}"));
-            return false;
-        }
-
-        if (!Directory.Exists(LuaDir))
-        {
-            EmitLog(UiText.Format($"[ОШИБКА] Не найдена папка с Lua-скриптами: {LuaDir}"));
-            return false;
-        }
-
-        if (!Directory.Exists(ListsDir))
-        {
-            EmitLog(UiText.Format($"[ОШИБКА] Не найдена папка со списками: {ListsDir}"));
-            return false;
-        }
-
+        bool was=IsRunning;
         try
         {
-            EnsureUserLists();
-            EnsureTelegramIpset();
+            var reply=BrokerClient.Call(command);
+            _exitCode=reply.Exit;
+            foreach(var line in reply.Logs??[]) LogReceived?.Invoke(line);
+            if(reply.Error!=null) throw new IOException(reply.Error);
+            Volatile.Write(ref _pid,reply.Pid);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch(IOException ex)
         {
-            LastError = UiText.Format($"Не удалось подготовить списки: {ex.Message}");
-            EmitLog(UiText.Format($"[ОШИБКА] {LastError}"));
-            return false;
+            LastError=ex.Message;
+            EmitLog("[!] "+LastError);
+            Volatile.Write(ref _pid,0);
         }
+        if(was!=IsRunning) StateChanged?.Invoke(IsRunning);
+        if(!_disposed) _monitor.Change(IsRunning?1500:Timeout.Infinite,Timeout.Infinite);
+        return IsRunning;
+    }
 
-        string rawArgs = string.Join(" ", argsTemplate);
-        string resolvedArgs = ResolvePlaceholders(rawArgs, gameFilterEnabled, telegramEnabled);
+    private void Refresh()
+    {
+        lock(_sync)
+            if(!_disposed && IsRunning) Request(new(Operation.Status));
+    }
 
-        EmitLog(UiText.Format($"[СТАРТ] Запуск winws2.exe (GameFilter: {(gameFilterEnabled ? UiText.Get("ВКЛ") : UiText.Get("ВЫКЛ"))}, Telegram: {(telegramEnabled ? UiText.Get("ВКЛ") : UiText.Get("ВЫКЛ"))})..."));
-
-        var startInfo = new ProcessStartInfo
+    internal async Task<bool> StartForTestAsync(StrategyItem item,bool game,bool telegram,CancellationToken ct)
+    {
+        for(int attempt=0; ;attempt++)
         {
-            FileName = WinwsExePath,
-            Arguments = resolvedArgs,
-            WorkingDirectory = BinDir,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-
-        var process = new Process
-        {
-            StartInfo = startInfo
-        };
-
-        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ready = ready;
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(e.Data)) return;
-            if (e.Data.StartsWith("JIT:", StringComparison.Ordinal)) ready.TrySetResult();
-            EmitLog(e.Data);
-        };
-
-        process.ErrorDataReceived += (_, e) =>
-        {
-            if (!string.IsNullOrWhiteSpace(e.Data))
-            {
-                lock (_sync)
-                {
-                    if (_process != process) return;
-                    LastError = e.Data;
-                }
-                EmitLog($"[ERR] {e.Data}");
-            }
-        };
-
-        process.Exited += (_, _) =>
-        {
-            bool shouldNotify = false;
-            int exitCode = 0;
-
-            lock (_sync)
-            {
-                if (_process == process)
-                {
-                    try { exitCode = process.ExitCode; } catch { }
-                    _exitCode = exitCode;
-                    LastError ??= exitCode == DllInitializationFailed
-                        ? UiText.Get("Сбой инициализации библиотеки движка (0xC0000142).")
-                        : UiText.Format($"Движок завершился с кодом {exitCode}.");
-                    _process = null;
-                    ready.TrySetResult();
-                    _job?.Dispose();
-                    _job = null;
-                    shouldNotify = true;
-                }
-            }
-
-            if (shouldNotify)
-            {
-                process.Dispose();
-                EmitLog(UiText.Format($"[СТОП] Процесс winws2.exe завершился (код: {exitCode})."));
-                StateChanged?.Invoke(false);
-            }
-        };
-
-        JobObject? job = null;
-        bool started = false;
-        try
-        {
-            job = new JobObject();
-            started = process.Start();
-            if (!started) throw new InvalidOperationException(UiText.Get("Не удалось запустить winws2.exe."));
-            if (!job.AddProcess(process.Handle))
-                throw new InvalidOperationException(UiText.Get("Не удалось привязать движок к ZapretUI."));
-
-            // Publish ownership before enabling exit callbacks, even for a very short-lived child.
-            lock (_sync)
-            {
-                _process = process;
-                _job = job;
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                int pid = process.Id;
-                process.EnableRaisingEvents = true;
-                if (_process != process || process.HasExited) return false;
-                EmitLog(UiText.Format($"[ОК] Движок запущен (PID {pid})."));
-                StateChanged?.Invoke(true);
-            }
-            return true;
+            ct.ThrowIfCancellationRequested();
+            bool started=await Task.Run(()=>Start(item,game,telegram),ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if(started || attempt!=0 || _exitCode!=DllInitializationFailed) return started;
+            await Task.Delay(650,ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+    }
+
+    public bool Start(StrategyItem item,bool game,bool telegram=true)
+    {
+        lock(_sync)
         {
-            lock (_sync)
+            if(_disposed) return false;
+            Stop();
+            LastError=null;
+            _exitCode=null;
+            try
             {
-                if (_process == process)
-                {
-                    _process = null;
-                    _job = null;
-                }
+                EnsureUserLists();
+                byte[][] data=BrokerProtocol.ListNames.Select(name=>
+                    SafeFiles.Read(Path.Combine(UserListsDir,name),BrokerProtocol.ListLimit)).ToArray();
+                return Request(new(Operation.Start,item.ShortCode,item.Plan,game,telegram,data));
             }
-            if (started)
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
             {
-                try { if (!process.HasExited) process.Kill(); }
-                catch (Exception) { /* The job handle also terminates its child. */ }
+                LastError=ex.Message;
+                EmitLog("[!] "+ex.Message);
+                return false;
             }
-            job?.Dispose();
-            process.Dispose();
-            LastError = ex.Message;
-            EmitLog(UiText.Format($"[ОШИБКА] {ex.Message}"));
-            return false;
         }
     }
 
     public void Stop()
     {
-        Process? procToStop;
-        JobObject? jobToDispose;
-
-        lock (_sync)
-        {
-            procToStop = _process;
-            jobToDispose = _job;
-            _process = null;
-            _job = null;
-        }
-
-        if (procToStop != null)
-        {
-            try
-            {
-                if (!procToStop.HasExited)
-                {
-                    procToStop.Kill();
-                    procToStop.WaitForExit(2000);
-                }
-            }
-            catch (Exception ex)
-            {
-                EmitLog(UiText.Format($"[ПРЕДУПРЕЖДЕНИЕ] Не удалось мягко остановить процесс: {ex.Message}"));
-            }
-            finally
-            {
-                procToStop.Dispose();
-            }
-
-            EmitLog(UiText.Get("[СТОП] Обход остановлен."));
-            StateChanged?.Invoke(false);
-        }
-
-        jobToDispose?.Dispose();
+        lock(_sync) if(IsRunning) Request(new(Operation.Stop));
     }
 
-    private void EnsureUserLists()
+    public void Dispose()
     {
-        string[] userFiles =
-        [
-            "list-general-user.txt",
-            "list-exclude-user.txt",
-            "ipset-exclude-user.txt"
-        ];
+        lock(_sync)
+        {
+            if(_disposed) return;
+            _disposed=true;
+            _monitor.Dispose();
+            Stop();
+        }
+    }
+
+    // Read the previous path only from the installer marker, in the standard user's process.
+    // Only the three well-known text lists are eligible for migration.
+    private string LegacyLists()
+    {
+        string marker=Path.Combine(_installRoot,"previous-install.txt");
+        if (!File.Exists(marker)) return Path.Combine(_installRoot,"core","lists");
+        string source=Encoding.UTF8.GetString(SafeFiles.Read(marker,16384)).TrimStart('\uFEFF').TrimEnd('\r','\n');
+        if (!Path.IsPathFullyQualified(source) || source.Length<4 || source[1]!=':' ||
+            !char.IsAsciiLetter(source[0]) || source[2]!='\\' || source.AsSpan(2).Contains(':') ||
+            source.Any(char.IsControl) || source.Contains('"') || source.Contains('/') ||
+            !string.Equals(Path.GetFullPath(source),source,StringComparison.OrdinalIgnoreCase) ||
+            new DriveInfo(source[..3]).DriveType!=DriveType.Fixed)
+            throw new IOException("Invalid previous installation folder.");
+        var folder=Path.Combine(source,"core","lists");
+        SafeFiles.Check(folder);
+        return folder;
+    }
+
+    internal void EnsureUserLists()
+    {
+        using var lease = SafeFiles.Guard(Path.Combine(UserListsDir,"list-general-user.txt"));
+        var userFiles = BrokerProtocol.ListNames;
+        var sourceFolder=_imported ? null : LegacyLists();
 
         foreach (string fileName in userFiles)
         {
-            string path = Path.Combine(ListsDir, fileName);
+            string path = Path.Combine(UserListsDir, fileName);
             if (!File.Exists(path))
             {
-                File.WriteAllText(path, string.Empty);
+                var legacy=sourceFolder==null ? null : Path.Combine(sourceFolder,fileName);
+                if(legacy!=null && File.Exists(legacy))
+                {
+                    var data=SafeFiles.Read(legacy,BrokerProtocol.ListLimit);
+                    SafeFiles.Create(path,data);
+                    NormalizeLegacyList(path);
+                    continue;
+                }
+                SafeFiles.Create(path,[]);
                 EmitLog(UiText.Format($"[ИНФО] Создан пустой пользовательский список: {fileName}"));
             }
+            else NormalizeLegacyList(path);
         }
+        if(!_imported) { SafeFiles.Create(Path.Combine(UserListsDir,".migrated"),[]); _imported=true; }
     }
 
-    private void EnsureTelegramIpset()
+    // The native host list reader treats a UTF-8 BOM as part of the first domain.
+    private static void NormalizeLegacyList(string path)
     {
-        string path = Path.Combine(ListsDir, "ipset-telegram.txt");
-        if (File.Exists(path))
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException(UiText.English ? "Unexpected user list link." : "Вместо списка обнаружена ссылка.");
+        using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Span<byte> prefix = stackalloc byte[3];
+        if (source.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false) != prefix.Length ||
+            !prefix.SequenceEqual(Encoding.UTF8.Preamble)) return;
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            // Старые сборки записывали UTF-8 BOM перед первой подсетью.
-            using (var stream = File.OpenRead(path))
-            {
-                Span<byte> prefix = stackalloc byte[3];
-                if (stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream:false) != prefix.Length ||
-                    !prefix.SequenceEqual(Encoding.UTF8.Preamble)) return;
-            }
-            var bytes = File.ReadAllBytes(path);
-            if (!bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble)) return;
-            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllBytes(temp, bytes[Encoding.UTF8.Preamble.Length..]);
-                File.Move(temp, path, overwrite: true);
-            }
-            finally
-            {
-                File.Delete(temp);
-            }
-            EmitLog(UiText.Get("[ИНФО] Удалена метка UTF-8 BOM из ipset-telegram.txt."));
-            return;
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                source.CopyTo(output);
+            source.Dispose(); // Windows cannot replace an open destination.
+            File.Move(temp, path, true);
         }
-
-        string[] telegramCidrs =
-        [
-            "91.108.4.0/22",
-            "91.108.8.0/22",
-            "91.108.12.0/22",
-            "91.108.16.0/22",
-            "91.108.20.0/22",
-            "91.108.56.0/22",
-            "91.105.192.0/23",
-            "95.161.64.0/20",
-            "149.154.160.0/20",
-            "185.76.151.0/24"
-        ];
-
-        File.WriteAllLines(path, telegramCidrs, new UTF8Encoding(false));
-        EmitLog(UiText.Get("[ИНФО] Создан список IP дата-центров Telegram: ipset-telegram.txt"));
+        finally { File.Delete(temp); }
     }
 
-    internal string ResolvePlaceholders(string template, bool gameFilterEnabled, bool telegramEnabled)
-    {
-        // Disabled options must not capture any substitute ports. Drop their entire profiles.
-        if (!gameFilterEnabled || !telegramEnabled)
-        {
-            const string separator = " --new ";
-            template = string.Join(separator, template.Split(separator).Where(profile =>
-                (gameFilterEnabled || (!profile.Contains("--filter-tcp={GAME_TCP}") &&
-                                       !profile.Contains("--filter-udp={GAME_UDP}"))) &&
-                (telegramEnabled || !profile.Contains("--filter-udp={TG_UDP}"))));
-        }
-
-        return template
-            .Replace(",{GAME_TCP}", gameFilterEnabled ? ",1024-65535" : "")
-            .Replace(",{GAME_UDP}", gameFilterEnabled ? ",1024-65535" : "")
-            .Replace(",{TG_UDP}", telegramEnabled ? ",596-599,1400,3478" : "")
-            .Replace("{GAME_TCP}", "1024-65535")
-            .Replace("{GAME_UDP}", "1024-65535")
-            .Replace("{TG_UDP}", "596-599,1400,3478")
-            .Replace("{BIN}", BinDir)
-            .Replace("{LISTS}", ListsDir)
-            .Replace("{LUA}", LuaDir)
-            .Replace("{CORE}", CoreDir);
-    }
-
-    private void EmitLog(string line)
-    {
-        LogReceived?.Invoke($"[{DateTime.Now:HH:mm:ss}] {line}");
-    }
-
-    public void Dispose() => Stop();
 }

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <StartupObject>BrokerChecks</StartupObject>
+    <Shared>../ZapretUI/Services</Shared>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
+    <Compile Include="../Broker/*.cs;$(Shared)/StrategyCompiler.cs;$(Shared)/BrokerProtocol.cs;$(Shared)/RunnerPaths.cs;$(Shared)/RuntimeIntegrity.cs;$(Shared)/SafeFiles.cs;$(Shared)/JobObject.cs;$(Shared)/AiDesktop.cs;$(Shared)/ListenerOwner.cs;$(Shared)/LegacyHosts.cs;$(Shared)/BrokerClient.cs" />
+  </ItemGroup>
+</Project>

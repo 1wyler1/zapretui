@@ -3,6 +3,8 @@
 **/.idea/
 /ZapretUI/bin/
 /Checks/bin/
+/Broker/bin/
+/BrokerChecks/bin/
 /EngineSource/luabuild/
 /EngineSource/src/nfq2/winws2.exe
 /EngineSource/*.exe

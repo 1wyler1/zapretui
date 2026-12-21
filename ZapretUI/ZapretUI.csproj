@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-        <Version>1.0.45</Version>
+        <Version>1.0.5</Version>
         <Authors>1wyler1</Authors>
         <Company>1wyler1</Company>
         <Copyright>© 2026 1wyler1</Copyright>
@@ -18,7 +18,55 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <None Include="core\**\*" Exclude="core\**\*-user.txt;core\**\*.backup">
+        <!-- Never package local profiles, stale scripts or user lists from a working copy. -->
+        <None Remove="core\**\*" />
+        <None Include="core\ai\LICENSE.txt" TargetPath="core\v$(Version)\ai\LICENSE.txt" />
+        <None Include="core\ai\SOURCE.txt" TargetPath="core\v$(Version)\ai\SOURCE.txt" />
+        <None Include="core\ai\xray.exe" TargetPath="core\v$(Version)\ai\xray.exe" />
+        <None Include="core\bin\ACTIVE_DISCORD_UDP.bin" TargetPath="core\v$(Version)\bin\ACTIVE_DISCORD_UDP.bin" />
+        <None Include="core\bin\ACTIVE_GAME_UDP.bin" TargetPath="core\v$(Version)\bin\ACTIVE_GAME_UDP.bin" />
+        <None Include="core\bin\WinDivert.dll" TargetPath="core\v$(Version)\bin\WinDivert.dll" />
+        <None Include="core\bin\WinDivert64.sys" TargetPath="core\v$(Version)\bin\WinDivert64.sys" />
+        <None Include="core\bin\cygwin1.dll" TargetPath="core\v$(Version)\bin\cygwin1.dll" />
+        <None Include="core\bin\quic_initial_4pda_to.bin" TargetPath="core\v$(Version)\bin\quic_initial_4pda_to.bin" />
+        <None Include="core\bin\quic_initial_5ka_ru.bin" TargetPath="core\v$(Version)\bin\quic_initial_5ka_ru.bin" />
+        <None Include="core\bin\quic_initial_lemana_pro.bin" TargetPath="core\v$(Version)\bin\quic_initial_lemana_pro.bin" />
+        <None Include="core\bin\quic_initial_rutube_ru.bin" TargetPath="core\v$(Version)\bin\quic_initial_rutube_ru.bin" />
+        <None Include="core\bin\quic_initial_steam_chat_com.bin" TargetPath="core\v$(Version)\bin\quic_initial_steam_chat_com.bin" />
+        <None Include="core\bin\quic_initial_steamcommunity_com.bin" TargetPath="core\v$(Version)\bin\quic_initial_steamcommunity_com.bin" />
+        <None Include="core\bin\quic_initial_steamstatic_com.bin" TargetPath="core\v$(Version)\bin\quic_initial_steamstatic_com.bin" />
+        <None Include="core\bin\quic_initial_tencent_com.bin" TargetPath="core\v$(Version)\bin\quic_initial_tencent_com.bin" />
+        <None Include="core\bin\quic_initial_www_google_com.bin" TargetPath="core\v$(Version)\bin\quic_initial_www_google_com.bin" />
+        <None Include="core\bin\quic_initial_www_google_com_2.bin" TargetPath="core\v$(Version)\bin\quic_initial_www_google_com_2.bin" />
+        <None Include="core\bin\quic_initial_www_google_com_3.bin" TargetPath="core\v$(Version)\bin\quic_initial_www_google_com_3.bin" />
+        <None Include="core\bin\stun.bin" TargetPath="core\v$(Version)\bin\stun.bin" />
+        <None Include="core\bin\stun2.bin" TargetPath="core\v$(Version)\bin\stun2.bin" />
+        <None Include="core\bin\tls_clienthello_4pda_to.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_4pda_to.bin" />
+        <None Include="core\bin\tls_clienthello_5ka_ru.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_5ka_ru.bin" />
+        <None Include="core\bin\tls_clienthello_awswaf_com.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_awswaf_com.bin" />
+        <None Include="core\bin\tls_clienthello_max_ru.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_max_ru.bin" />
+        <None Include="core\bin\tls_clienthello_sochi_park.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_sochi_park.bin" />
+        <None Include="core\bin\tls_clienthello_steam_chat_com.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_steam_chat_com.bin" />
+        <None Include="core\bin\tls_clienthello_steamstatic_com.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_steamstatic_com.bin" />
+        <None Include="core\bin\tls_clienthello_teamspeak_com.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_teamspeak_com.bin" />
+        <None Include="core\bin\tls_clienthello_www_google_com.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_www_google_com.bin" />
+        <None Include="core\bin\tls_clienthello_www_google_com_2.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_www_google_com_2.bin" />
+        <None Include="core\bin\tls_clienthello_www_google_com_3.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_www_google_com_3.bin" />
+        <None Include="core\bin\tls_clienthello_www_sferum_ru.bin" TargetPath="core\v$(Version)\bin\tls_clienthello_www_sferum_ru.bin" />
+        <None Include="core\bin\winws2.exe" TargetPath="core\v$(Version)\bin\winws2.exe" />
+        <None Include="core\lists\ipset-all.txt" TargetPath="core\v$(Version)\lists\ipset-all.txt" />
+        <None Include="core\lists\ipset-exclude.txt" TargetPath="core\v$(Version)\lists\ipset-exclude.txt" />
+        <None Include="core\lists\ipset-telegram.txt" TargetPath="core\v$(Version)\lists\ipset-telegram.txt" />
+        <None Include="core\lists\list-exclude.txt" TargetPath="core\v$(Version)\lists\list-exclude.txt" />
+        <None Include="core\lists\list-general.txt" TargetPath="core\v$(Version)\lists\list-general.txt" />
+        <None Include="core\lists\list-google.txt" TargetPath="core\v$(Version)\lists\list-google.txt" />
+        <None Include="core\lua\blobs.lua" TargetPath="core\v$(Version)\lua\blobs.lua" />
+        <None Include="core\lua\quic-upgrade.lua" TargetPath="core\v$(Version)\lua\quic-upgrade.lua" />
+        <None Include="core\lua\wssize-compensate.lua" TargetPath="core\v$(Version)\lua\wssize-compensate.lua" />
+        <None Include="core\lua\wssize-retry.lua" TargetPath="core\v$(Version)\lua\wssize-retry.lua" />
+        <None Include="core\lua\zapret-antidpi.lua" TargetPath="core\v$(Version)\lua\zapret-antidpi.lua" />
+        <None Include="core\lua\zapret-lib.lua" TargetPath="core\v$(Version)\lua\zapret-lib.lua" />
+        <None Update="core\**\*">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
             <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
@@ -35,6 +83,7 @@
         <Resource Include="Assets\ai\twemoji.dat" />
         <None Update="Assets\ai\credits.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <Resource Include="Assets\app.ico" />
+        <EmbeddedResource Include="runtime.sha256" LogicalName="ZapretUI.runtime.sha256" />
         <EmbeddedResource Include="Changes-*.txt" />
         <Content Include="../LICENSE;../THIRD_PARTY_NOTICES.md;../THIRD_PARTY_LICENSES.txt"
                  Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
