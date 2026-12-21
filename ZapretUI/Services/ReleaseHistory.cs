@@ -40,11 +40,7 @@ internal static class ReleaseHistory
     {
         if (release.History != null)
         {
-            var history = new Dictionary<string,string>();
-            foreach (var (number, notes) in release.History)
-                if (Version.TryParse(number, out var wire))
-                    history[GitHubUpdates.PublicVersion(wire).ToString()] = notes;
-            var text = Format(history, current, GitHubUpdates.PublicVersion(Version.Parse(release.Version)), english);
+            var text = Format(release.History, current, Version.Parse(release.Version), english);
             if (text.Length > 0) return text;
         }
         return Localize(release.Notes, english);

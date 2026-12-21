@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-        <Version>1.0.5</Version>
+        <Version>1.0.55</Version>
         <Authors>1wyler1</Authors>
         <Company>1wyler1</Company>
         <Copyright>© 2026 1wyler1</Copyright>
@@ -90,4 +90,10 @@
                  CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Remove="Launcher.cs" />
+    </ItemGroup>
+    <Target Name="PublishLauncher" AfterTargets="Publish" Condition="'$(OS)' == 'Windows_NT'">
+        <Exec Command="&quot;$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\csc.exe&quot; /nologo /target:winexe /platform:x64 /optimize+ /win32icon:Assets\app.ico /win32manifest:app.manifest /out:&quot;$(PublishDir)/ZapretUI.Launcher.exe&quot; Launcher.cs" />
+    </Target>
 </Project>

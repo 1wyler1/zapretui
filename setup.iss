@@ -2,7 +2,7 @@
 AppId={{8F4E2C91-3B7A-4D62-9A15-7C8E4F12B603}
 AppName=ZapretUI
 #ifndef ReleaseVersion
-#define ReleaseVersion "1.0.5"
+#define ReleaseVersion "1.0.55"
 #endif
 AppVersion={#ReleaseVersion}
 AppPublisher=1wyler1
@@ -20,14 +20,11 @@ CloseApplications=yes
 AppMutex=Local\ZapretUI.8F4E2C91.Running
 SetupIconFile=ZapretUI\Assets\app.ico
 UninstallDisplayIcon={app}\ZapretUI-Sunset-v3.ico
-DisableDirPage=no
-UsePreviousAppDir=yes
+DisableDirPage=yes
+UsePreviousAppDir=no
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
-
-[Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительно:"
 
 #ifndef PublishRoot
 #define PublishRoot "publish"
@@ -42,7 +39,6 @@ Type: files; Name: "{autoprograms}\Zapret UI.lnk"; Check: IsLegacyStartLink
 
 [Icons]
 Name: "{autoprograms}\ZapretUI"; Filename: "{app}\ZapretUI.exe"; IconFilename: "{app}\ZapretUI-Sunset-v3.ico"; AppUserModelID: "1wyler1.ZapretUI"; WorkingDir: "{app}"
-Name: "{autodesktop}\Zapret UI"; Filename: "{app}\ZapretUI.exe"; IconFilename: "{app}\ZapretUI-Sunset-v3.ico"; AppUserModelID: "1wyler1.ZapretUI"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{group}\Удалить Zapret UI"; Filename: "{uninstallexe}"
 
 [Run]
@@ -58,6 +54,9 @@ Type: files; Name: "{app}\previous-install.txt"
 var
   PreviousVersion, PreviousFolder, RegisteredVersion: String;
   ProbeExtracted: Boolean;
+  ProtectedFolder: String;
+  LauncherChoice: TInputOptionWizardPage;
+  LauncherDir: TInputDirWizardPage;
 
 function SameFolder(A, B: String): Boolean;
 begin
@@ -125,28 +124,91 @@ begin
 end;
 
 procedure InitializeWizard;
-var Suggested: String;
+var Probe: String;
 begin
   ReadRegistration;
-  // The old updater passes /DIR explicitly. Redirect only its previous location.
-  if not SameFolder(WizardDirValue,PreviousFolder) then Exit;
   ExtractProbe;
-  if SafeTarget(ExpandConstant('{tmp}\ZapretUI.exe'),PreviousFolder) then Exit;
-  Suggested := NewInstallFolder;
-  if Suggested = '' then Exit;
-  WizardForm.DirEdit.Text := Suggested;
-  WizardForm.SelectDirLabel.Caption := 'Для службы Windows нужна защищённая папка. При первом запуске ZapretUI перенесёт личные списки из прежней установки.';
-  Log('ZapretUI selected a new protected location: ' + Suggested);
+  Probe := ExpandConstant('{tmp}\ZapretUI.exe');
+  // Never use /DIR supplied by an older updater as a service destination.
+  if (PreviousFolder <> '') and
+     FileExists(PreviousFolder + '\ZapretUI.exe') and
+     SafeTarget(Probe, PreviousFolder) then
+    ProtectedFolder := PreviousFolder
+  else
+    ProtectedFolder := NewInstallFolder;
+  if ProtectedFolder <> '' then WizardForm.DirEdit.Text := ProtectedFolder;
+
+  LauncherChoice := CreateInputOptionPage(wpSelectDir, 'Запуск ZapretUI',
+    'Где разместить файл запуска ZapretUI.exe?',
+    'Программа и служба останутся в защищённой папке. Файл запуска всегда открывает установленную версию.', True, False);
+  LauncherChoice.Add('На рабочем столе');
+  LauncherChoice.Add('В другой папке');
+  LauncherChoice.Add('Не создавать файл запуска');
+  LauncherChoice.SelectedValueIndex := StrToIntDef(GetPreviousData('LauncherChoice','0'),0);
+  LauncherDir := CreateInputDirPage(LauncherChoice.ID, 'Папка для ZapretUI.exe',
+    'Выберите папку, в которую у вас есть право записи.',
+    'Здесь появится только файл запуска. Существующие файлы не заменяются.', False, '');
+  LauncherDir.Add('Папка для запуска:');
+  LauncherDir.Values[0] := GetPreviousData('LauncherFolder','');
+  if (PreviousFolder <> '') and not SameFolder(PreviousFolder, ProtectedFolder) then begin
+    // Keep the exact old launch location even on unattended /DIR upgrades.
+    LauncherChoice.SelectedValueIndex := 1;
+    LauncherDir.Values[0] := PreviousFolder;
+  end;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := ((PreviousFolder <> '') and not SameFolder(PreviousFolder, ProtectedFolder) and
+             ((PageID = LauncherChoice.ID) or (PageID = LauncherDir.ID))) or
+            ((PageID = LauncherDir.ID) and (LauncherChoice.SelectedValueIndex <> 1));
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = LauncherDir.ID) and (Trim(LauncherDir.Values[0]) = '') then begin
+    MsgBox('Выберите папку для файла запуска.', mbInformation, MB_OK);
+    Result := False;
+  end;
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'LauncherChoice', IntToStr(LauncherChoice.SelectedValueIndex));
+  SetPreviousData(PreviousDataKey, 'LauncherFolder', LauncherDir.Values[0]);
+end;
+
+procedure PlaceLauncher;
+var Destination, Action: String;
+    Code: Integer;
+begin
+  if LauncherChoice.SelectedValueIndex = 2 then Exit;
+  Destination := 'desktop';
+  if LauncherChoice.SelectedValueIndex = 1 then
+    Destination := RemoveBackslashUnlessRoot(Trim(LauncherDir.Values[0]));
+  if (Destination = '') or (Pos('"', Destination) <> 0) then Exit;
+  Action := '--place';
+  if SameFolder(Destination,PreviousFolder) and not SameFolder(PreviousFolder,ProtectedFolder) then
+    Action := '--migrate';
+  // Trailing backslashes must be escaped before a closing command-line quote.
+  if Copy(Destination,Length(Destination),1) = '\' then Destination := Destination + '\';
+  if not ExecAsOriginalUser(ExpandConstant('{app}\ZapretUI.Launcher.exe'),
+    Action + ' "' + Destination + '"', ExpandConstant('{app}'),SW_HIDE,ewWaitUntilTerminated,Code) or (Code <> 0) then begin
+    Log('Launcher placement failed. Start menu entry remains available.');
+    if not WizardSilent then
+      MsgBox('ZapretUI установлен. Не удалось создать файл запуска. Проверьте права записи и наличие другого ZapretUI.exe. Открыть программу можно через меню «Пуск».', mbInformation, MB_OK);
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  ExtractProbe;
-  if not SafeTarget(ExpandConstant('{tmp}\ZapretUI.exe'), ExpandConstant('{app}')) then
+  if not SameFolder(ProtectedFolder,ExpandConstant('{app}')) or
+     not SafeTarget(ExpandConstant('{tmp}\ZapretUI.exe'), ExpandConstant('{app}')) then
   begin
-    Result := 'Службе нужна защищённая папка. Нажмите «Назад» и выберите новую папку внутри ' +
-      ExpandConstant('{autopf}') + '. Проверьте права доступа к выбранной папке и её родителям.';
+    Result := 'Не удалось подобрать защищённую папку для службы ZapretUI. Проверьте права доступа к ' +
+      ExpandConstant('{autopf}') + ' и повторите установку.';
     Exit;
   end;
   ExtractTemporaryFile('ZapretUI.Service.exe');
@@ -208,6 +270,7 @@ begin
     if not ServiceCommand(ExpandConstant('{app}\ZapretUI.Service.exe'), '--install') then
       RaiseException('Не удалось установить службу ZapretUI.Network.');
     MigrateStartup;
+    PlaceLauncher;
     if (PreviousFolder <> '') and not SameFolder(PreviousFolder,ExpandConstant('{app}')) then begin
       SetArrayLength(Source,1);
       Source[0] := PreviousFolder;

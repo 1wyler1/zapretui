@@ -34,7 +34,7 @@ public partial class MainWindow
 
         if (_available is { } release)
         {
-            ReleaseHeading.Text = heading + GitHubUpdates.Label(GitHubUpdates.PublicVersion(Version.Parse(release.Version)));
+            ReleaseHeading.Text = heading + GitHubUpdates.Label(Version.Parse(release.Version));
             ReleaseNotes.Text = ReleaseHistory.Available(release, version, english);
         }
     }
@@ -107,7 +107,7 @@ public partial class MainWindow
             }
             else
             {
-                string version=GitHubUpdates.Label(GitHubUpdates.PublicVersion(Version.Parse(r.Version)));
+                string version=GitHubUpdates.Label(Version.Parse(r.Version));
                 ReleaseStatus.Text=UiText.Get("Доступно обновление до версии ")+version;
                 ReleaseVersionText.Text=UiText.Get("Обновить до ")+version;
                 RefreshReleaseNotes();

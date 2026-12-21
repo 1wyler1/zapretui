@@ -1,0 +1,16 @@
+Установка и обновление
+
+• Если раньше ZapretUI был на рабочем столе или в другой пользовательской папке, установщик оставляет там файл запуска ZapretUI.exe. Основная программа и служба размещаются в защищённой папке.
+• При первой установке можно выбрать рабочий стол, другую папку или запуск через меню «Пуск».
+• Начиная с 1.0.55 приложение показывает номер версии из GitHub без пересчёта.
+
+Если вы обновляетесь с 1.0.5, старая кнопка покажет «Обновить до 1.0.10». Она скачает именно 1.0.55.
+
+English
+Installation and updates
+
+• If you previously installed ZapretUI on the desktop or in another user folder, setup leaves a ZapretUI.exe launcher there. The application and Windows service use a protected folder.
+• On a fresh installation, choose the desktop, another folder or just the Start menu.
+• Starting with 1.0.55, the app displays the GitHub version number directly.
+
+When upgrading from 1.0.5, the old button displays “Update to 1.0.10”. It downloads 1.0.55.
