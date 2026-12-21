@@ -1,0 +1,32 @@
+Сайты через VPN
+
+• В AI Services появился список «Сайты через VPN». Добавьте до 100 доменов или вставьте ссылки по одной на строку. ZapretUI уберёт повторы и сохранит только имена доменов.
+• Можно подключить только свои сайты, оставив нейросети выключенными. Правило действует на весь домен и его поддомены в браузерах с системным прокси Windows для HTTPS и WSS на порту 443.
+• Список можно редактировать при активном VPN. При сохранении изменений ZapretUI кратковременно переподключит VPN. Если удалить последний домен и все нейросети выключены, VPN отключится.
+
+Интерфейс
+
+• Пока серверов нет, доступна одна кнопка «Добавить первый сервер». После импорта появляются кнопки подключения, проверки и добавления следующего сервера.
+• Увеличили кнопку «Сайты через VPN» и вынесли пример домена из поля ввода. Курсор больше не перекрывает текст.
+
+Telegram и диагностика
+
+• Одиночные тайм-ауты прямого TCP больше не засоряют журнал. Если у моста нет активных соединений и попытки завершаются по тайм-ауту не менее 30 секунд подряд, появится одно предупреждение.
+• В диагностике видны число тайм-аутов, время последнего и количество доменов для VPN. Названия ваших сайтов в отчёт не попадают.
+
+English
+VPN sites
+
+• Add up to 100 domains in AI Services → VPN sites. Paste one domain or URL per line. Only unique hostnames are saved.
+• Use your VPN for custom sites with all AI services switched off. Rules cover the domain and its subdomains in browsers using the Windows system proxy for HTTPS and WSS on port 443.
+• Edit the list while connected. Saving changes briefly reconnects the VPN. Removing the last domain with all AI services off disconnects it.
+
+Interface
+
+• With no servers configured, a single button adds your first server. Connection, test and additional import controls appear after import.
+• The VPN sites button is larger. The example domain sits outside the editor so the cursor stays clear of the text.
+
+Telegram and diagnostics
+
+• Individual direct TCP timeouts no longer fill the log. The bridge warns once after at least 30 seconds of repeated timeouts with no active connections.
+• Diagnostics shows the timeout count, last timeout time and number of custom VPN domains. Domain names stay out of the report.

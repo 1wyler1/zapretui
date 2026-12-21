@@ -49,10 +49,16 @@ public partial class MainWindow
                 $" · {HealthCheck.Code(pid.HasValue ? _activeStrategy?.ShortCode : null)} / {HealthCheck.Code(selected?.ShortCode)} · GameFilter {(GameFilterCheck.IsChecked==true?"ON":"OFF")}", HealthLevel.Info);
             var tested=_strategies.Where(s=>s.Services.Length>0 || s.Plan!=null).Select(HealthCheck.StrategySummary).ToArray();
             var events=_supportEvents.Snapshot();
+            var timeouts=_tgProxy.TimeoutSnapshot();
             var results = await Task.Run(() => {
                 var rows=HealthCheck.Local(_runner.CoreDir,pid,bridge,route);
                 rows.Add(strategy);
                 rows.AddRange(HealthCheck.Support(_runner.CoreDir,UserIncludePath,UserExcludePath,domains,ai,port));
+                rows.Add(new HealthItem(UiText.Get("Сайты через VPN"),_customSites.Length.ToString(),HealthLevel.Info));
+                if (timeouts.Count > 0)
+                    rows.Add(new HealthItem("Telegram · TCP",UiText.English
+                        ? $"Direct timeouts · {timeouts.Count} · last at {timeouts.Last:HH:mm:ss}"
+                        : $"Тайм-аутов прямого TCP · {timeouts.Count} · последний в {timeouts.Last:HH:mm:ss}", HealthLevel.Info));
                 rows.Add(events);
                 return rows;
             },task.Token);

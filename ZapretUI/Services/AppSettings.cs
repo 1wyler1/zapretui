@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 
 namespace ZapretUI.Services;
@@ -33,6 +33,7 @@ public sealed class AppSettings
     }
 
     public bool AiAutoConnect { get; set; }
+    public string[]? VpnCustomDomains { get; set; }
     public string[]? AiSelectedSites { get; set; }
     private int _feedRefreshHours;
     public int FeedRefreshHours

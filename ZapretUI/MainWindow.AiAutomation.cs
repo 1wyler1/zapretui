@@ -22,7 +22,7 @@ public partial class MainWindow
             else
             {
                 EnsureServersLoaded();
-                if (_profile == null || Selection().Length == 0)
+                if (_profile == null || (Selection().Length == 0 && _customSites.Length == 0))
                     AppendLog(UiText.Get("[AI] Для автоподключения выберите сервер и нейросети в AI Services."));
                 else if (_tunnel == null && _aiTask == null && _subscriptionTask == null)
                     _ = ConnectAiAsync();

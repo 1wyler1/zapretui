@@ -26,6 +26,67 @@ public sealed class TelegramWsProxy : IDisposable
     private readonly ConcurrentDictionary<int, bool> _loggedDcErr = new();
     private readonly object _sync = new();
 
+    private readonly object _timeoutLock = new();
+    private long _directTimeouts;
+    private int _activeRelays;
+    private long? _firstFailure;
+    private long _lastFailure;
+    private bool _outageReported;
+    private DateTime _lastTimeoutAt;
+
+    internal void ClearTimeouts()
+    {
+        lock (_timeoutLock)
+        {
+            _directTimeouts = 0;
+            _firstFailure = null;
+            _outageReported = false;
+        }
+    }
+
+    internal (long Count, DateTime Last) TimeoutSnapshot()
+    {
+        lock (_timeoutLock) return (_directTimeouts, _lastTimeoutAt);
+    }
+
+    internal void RelayOpened(CancellationToken ct)
+    {
+        lock (_timeoutLock)
+        {
+            ct.ThrowIfCancellationRequested();
+            _activeRelays++;
+            _firstFailure = null;
+            _outageReported = false;
+        }
+    }
+
+    internal void RelayClosed(CancellationToken ct)
+    {
+        // A stopped bridge cancels its token before starting a new generation.
+        lock (_timeoutLock)
+            if (!ct.IsCancellationRequested) _activeRelays--;
+    }
+
+    internal void RecordDirectTimeout(CancellationToken ct, TimeProvider clock)
+    {
+        lock (_timeoutLock)
+        {
+            if (ct.IsCancellationRequested) return;
+            _lastTimeoutAt = clock.GetLocalNow().DateTime;
+            _directTimeouts++;
+            if (_activeRelays != 0 || _outageReported) return;
+
+            // A gap between attempts starts a new observation window.
+            long tick = clock.GetTimestamp();
+            if (_firstFailure == null || clock.GetElapsedTime(_lastFailure, tick) > TimeSpan.FromSeconds(15))
+                _firstFailure = tick;
+            _lastFailure = tick;
+            if (clock.GetElapsedTime(_firstFailure.Value, tick) < TimeSpan.FromSeconds(30)) return;
+            _outageReported = true;
+        }
+        if (!ct.IsCancellationRequested) EmitLog(UiText.Get("[TG-WS] У моста нет активных соединений. Попытки подключения к Telegram завершаются по тайм-ауту уже 30 секунд или дольше."));
+    }
+
     private int _directNotice;
     internal bool FirstDirectNotice() => Interlocked.Exchange(ref _directNotice, 1) == 0;
 
@@ -37,6 +98,8 @@ public sealed class TelegramWsProxy : IDisposable
         lock (_sync)
         {
             if (IsRunning) return;
+            lock (_timeoutLock) _activeRelays = 0;
+            ClearTimeouts();
             Interlocked.Exchange(ref _directNotice, 0);
             _loggedDcOk.Clear();
             _loggedDcErr.Clear();
@@ -239,14 +302,20 @@ public sealed class TelegramWsProxy : IDisposable
                     if (ws != null)
                     {
                         await ws.SendAsync(init.AsMemory(), WebSocketMessageType.Binary, endOfMessage: true, ct);
-                        await BridgeTcpAndWsAsync(stream, ws, ct);
+                        RelayOpened(ct);
+                        try { await BridgeTcpAndWsAsync(stream, ws, ct); }
+                        finally { RelayClosed(ct); }
                         return;
                     }
                 }
                 try { await RelayDirectTcpAsync(stream, dstHost, dstPort, init.AsMemory(0, readInit), !known, ct); }
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut)
+                {
+                    RecordDirectTimeout(ct, TimeProvider.System);
+                }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
-                    EmitLog(UiText.Get("[TG-WS] Истекло время ожидания прямого TCP-соединения."));
+                    RecordDirectTimeout(ct, TimeProvider.System);
                 }
             }
             catch (OperationCanceledException) { }
@@ -493,13 +562,18 @@ public sealed class TelegramWsProxy : IDisposable
 
         await using var remoteStream = remote.GetStream();
         await remoteStream.WriteAsync(firstChunk, ct);
-        if (notifyDirect && !ct.IsCancellationRequested && FirstDirectNotice())
-            EmitLog(UiText.Get("[TG-WS] Для части соединений Telegram используется прямой TCP."));
+        RelayOpened(ct);
+        try
+        {
+            if (notifyDirect && !ct.IsCancellationRequested && FirstDirectNotice())
+                EmitLog(UiText.Get("[TG-WS] Для части соединений Telegram используется прямой TCP."));
 
-        using var linkCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var t1 = CopySafeAsync(clientStream, remoteStream, linkCts);
-        var t2 = CopySafeAsync(remoteStream, clientStream, linkCts);
-        await Task.WhenAll(t1, t2);
+            using var linkCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var t1 = CopySafeAsync(clientStream, remoteStream, linkCts);
+            var t2 = CopySafeAsync(remoteStream, clientStream, linkCts);
+            await Task.WhenAll(t1, t2);
+        }
+        finally { RelayClosed(ct); }
     }
 
     private static async Task CopySafeAsync(Stream src, Stream dst, CancellationTokenSource cts)
