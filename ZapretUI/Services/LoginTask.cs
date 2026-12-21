@@ -1,83 +1,37 @@
 using System.IO;
-using System.Security.Principal;
+using Microsoft.Win32;
 
 namespace ZapretUI.Services;
 
-// This is independent of the installer's on-demand shortcut task.
+// HKCU runs with the signed-in user's token. No scheduled task with elevated privileges.
 internal static class LoginTask
 {
-    private const string Marker = "ZapretUI.8F4E2C91.Login";
-    private const int LogonTrigger = 9, ExecAction = 0, InteractiveToken = 3;
-    private static string Sid
-    {
-        get
-        {
-            using var user = WindowsIdentity.GetCurrent();
-            return user.User!.Value;
-        }
-    }
-    private static string Name => "ZapretUI.Login." + Sid;
-    private static string Executable => Environment.ProcessPath ?? throw new InvalidOperationException(UiText.Get("Не найден путь к ZapretUI."));
+    private const string Key=@"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string Name="ZapretUI";
+    private static string Executable=>Environment.ProcessPath??throw new InvalidOperationException();
+    internal static string Command(string path)=>"\""+path+"\" --tray";
 
-    private static dynamic Connect()
+    private static string? Existing()
     {
-        var type = Type.GetTypeFromProgID("Schedule.Service", true)!;
-        dynamic scheduler = Activator.CreateInstance(type)!;
-        scheduler.Connect();
-        return scheduler;
+        using var run=Registry.CurrentUser.OpenSubKey(Key);
+        return run?.GetValue(Name,null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
     }
 
-    private static dynamic? Existing(dynamic root)
-    {
-        dynamic task;
-        try { task = root.GetTask(Name); }
-        catch (FileNotFoundException) { return null; }
-        catch (Exception ex) when (ex.HResult == unchecked((int)0x80070002)) { return null; }
-        if ((string?)task.Definition.RegistrationInfo.Source != Marker)
-            throw new InvalidOperationException(UiText.Get("Имя задания автозапуска уже занято."));
-        return task;
-    }
+    internal static bool PointsToOtherCopy()=>Existing() is string value &&
+        !Command(Executable).Equals(value,StringComparison.OrdinalIgnoreCase);
 
-    internal static bool IsEnabled()
-    {
-        dynamic? task = Existing(Connect().GetFolder(@"\"));
-        if (task is null || !(bool)task.Enabled) return false;
-        dynamic def = task.Definition;
-        return def.Actions.Count == 1 && def.Triggers.Count == 1 && def.Triggers[1].Enabled &&
-            def.Triggers[1].Type == LogonTrigger && def.Actions[1].Arguments == "--tray" &&
-            string.Equals((string)def.Actions[1].Path, Executable, StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsEnabled()=>Command(Executable).Equals(Existing(),StringComparison.OrdinalIgnoreCase);
 
     internal static void SetEnabled(bool enable)
     {
-        dynamic scheduler = Connect();
-        dynamic root = scheduler.GetFolder(@"\");
-        dynamic? existing = Existing(root);
-        if (!enable)
+        using var run=Registry.CurrentUser.CreateSubKey(Key);
+        if(!enable)
         {
-            if (existing is not null && string.Equals((string)existing.Definition.Actions[1].Path, Executable,
-                StringComparison.OrdinalIgnoreCase)) root.DeleteTask(Name, 0);
+            if(IsEnabled()) run.DeleteValue(Name,false);
             return;
         }
-        if (!Path.GetFileName(Executable).Equals("ZapretUI.exe", StringComparison.OrdinalIgnoreCase))
+        if(!Path.GetFileName(Executable).Equals("ZapretUI.exe",StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(UiText.Get("Для настройки автозапуска откройте ZapretUI.exe."));
-        dynamic def = scheduler.NewTask(0);
-        def.RegistrationInfo.Source = Marker;
-        def.RegistrationInfo.Description = UiText.Get("Запуск выбранной стратегии ZapretUI в трее при входе в Windows.");
-        def.Principal.UserId = Sid;
-        def.Principal.LogonType = InteractiveToken;
-        def.Principal.RunLevel = 1; // The app manifest requires an administrator token.
-        def.Settings.DisallowStartIfOnBatteries = false;
-        def.Settings.StopIfGoingOnBatteries = false;
-        def.Settings.ExecutionTimeLimit = "PT0S";
-        def.Settings.MultipleInstances = 2;
-        def.Settings.StartWhenAvailable = true;
-        dynamic trigger = def.Triggers.Create(LogonTrigger);
-        trigger.UserId = Sid;
-        dynamic action = def.Actions.Create(ExecAction);
-        action.Path = Executable;
-        action.WorkingDirectory = AppContext.BaseDirectory;
-        action.Arguments = "--tray";
-        root.RegisterTaskDefinition(Name, def, existing is null ? 2 : 4, Sid, null, InteractiveToken);
+        run.SetValue(Name,Command(Executable),RegistryValueKind.String);
     }
 }

@@ -43,6 +43,7 @@ public partial class MainWindow
             var sites=ai ? Selection() : Array.Empty<AiServices.Site>();
             int port=_tunnel?.Port ?? 0;
             var domains=AiServices.DomainsFor(sites);
+            var activeVpn = ai ? _vpnDomains : Array.Empty<string>();
             var selected=StrategyList.SelectedItem as StrategyItem;
             var strategy=new HealthItem(UiText.English ? "Strategy" : "Стратегия",
                 (UiText.English ? "Active / selected" : "Активна / выбрана") +
@@ -53,7 +54,7 @@ public partial class MainWindow
             var results = await Task.Run(() => {
                 var rows=HealthCheck.Local(_runner.CoreDir,pid,bridge,route);
                 rows.Add(strategy);
-                rows.AddRange(HealthCheck.Support(_runner.CoreDir,UserIncludePath,UserExcludePath,domains,ai,port));
+                rows.AddRange(HealthCheck.Support(_runner.CoreDir,UserIncludePath,UserExcludePath,domains,ai,port,activeVpn));
                 rows.Add(new HealthItem(UiText.Get("Сайты через VPN"),_customSites.Length.ToString(),HealthLevel.Info));
                 if (timeouts.Count > 0)
                     rows.Add(new HealthItem("Telegram · TCP",UiText.English
@@ -107,19 +108,19 @@ public partial class MainWindow
     private void HealthSave_Click(object sender, RoutedEventArgs e)
     {
         var report=_healthReport;
-        var dialog=new Microsoft.Win32.SaveFileDialog {
-            FileName=$"ZapretUI-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
-            DefaultExt=".txt", Filter="Text (*.txt)|*.txt", OverwritePrompt=true
-        };
         try
         {
-            if(dialog.ShowDialog(this)!=true) return;
-            System.IO.File.WriteAllText(dialog.FileName,report,System.Text.Encoding.UTF8);
-            HealthSummary.Text=UiText.English ? "Report saved" : "Отчёт сохранён";
+            string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (!System.IO.Path.IsPathFullyQualified(documents)) throw new System.IO.IOException();
+            string name = $"ZapretUI-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}.txt";
+            string path = System.IO.Path.Combine(documents,name);
+            using var lease = SafeFiles.Guard(path);
+            SafeFiles.Create(path,System.Text.Encoding.UTF8.GetBytes(report));
+            HealthSummary.Text = UiText.English ? $"Saved in Documents · {name}" : $"Сохранено в «Документы» · {name}";
         }
         catch(Exception)
         {
-            HealthSummary.Text=UiText.English ? "Could not save. Choose another folder." : "Не удалось сохранить. Выберите другую папку.";
+            HealthSummary.Text=UiText.English ? "Could not save. Copy the report." : "Не удалось сохранить. Скопируйте отчёт.";
         }
     }
 

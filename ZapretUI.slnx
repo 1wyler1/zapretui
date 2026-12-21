@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="ZapretUI/ZapretUI.csproj" />
+  <Project Path="Broker/Broker.csproj" />
 </Solution>

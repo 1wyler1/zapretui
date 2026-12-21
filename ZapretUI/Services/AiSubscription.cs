@@ -17,7 +17,7 @@ internal static class AiSubscription
         if (text.Length > 8192 || text.Any(char.IsWhiteSpace) || text.Any(char.IsControl) ||
             text.Contains('\\') || !Uri.TryCreate(text, UriKind.Absolute, out var url) ||
             url.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(url.Host) ||
-            url.Port < 1 || url.UserInfo.Length > 0 || url.IsLoopback)
+            url.Port < 1 || url.UserInfo.Length > 0 || url.IsLoopback || !NetworkPolicy.PublicHost(url.IdnHost))
             throw new AiServices.ConfigError(UiText.Get("Нужна прямая HTTPS-ссылка на подписку."));
         return new Uri(url.GetLeftPart(UriPartial.Query));
     }
@@ -42,7 +42,7 @@ internal static class AiSubscription
     {
         using var client = new HttpClient(handler ?? new SocketsHttpHandler
         {
-            AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+            ConnectCallback = NetworkPolicy.Connect, AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
             AutomaticDecompression = DecompressionMethods.All, ConnectTimeout = TimeSpan.FromSeconds(10)
         }) { MaxResponseContentBufferSize = MaxBytes, Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretUI/" + GitHubUpdates.Label(GitHubUpdates.Current));

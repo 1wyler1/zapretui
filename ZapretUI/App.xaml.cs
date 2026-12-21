@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Security.Principal;
 
 namespace ZapretUI;
 
@@ -16,7 +17,32 @@ public partial class App : Application
         if (SetCurrentProcessExplicitAppUserModelID("1wyler1.ZapretUI") < 0)
             System.Diagnostics.Trace.TraceWarning("Windows could not set the ZapretUI taskbar ID.");
         base.OnStartup(e);
+        if (e.Args is ["--check-install",var folder])
+        {
+            Shutdown(Services.Installation.Validate(folder));
+            return;
+        }
+        if (e.Args is ["--uninstall-network"])
+        {
+            Shutdown(Services.Installation.RecoverNetwork());
+            return;
+        }
         bool background = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+        using var identity = WindowsIdentity.GetCurrent();
+        if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        {
+            try
+            {
+                if (e.Args.Contains("--standard")) throw new InvalidOperationException();
+                Services.DesktopShell.LaunchStandard(background);
+            }
+            catch
+            {
+                MessageBox.Show("Запустите ZapretUI без прав администратора.\nStart ZapretUI as a standard user.","ZapretUI");
+            }
+            Shutdown();
+            return;
+        }
         _activate = new EventWaitHandle(false, EventResetMode.AutoReset,
             @"Local\ZapretUI.8F4E2C91.Activate", out bool first);
         if (!first)
@@ -36,6 +62,7 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
+        Services.GitHubUpdates.CleanUp();
         var settings = Services.AppSettings.Load();
         UiText.SetLanguage(settings.Language);
         var window = new MainWindow(settings);

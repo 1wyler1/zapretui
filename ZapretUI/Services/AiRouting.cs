@@ -42,6 +42,13 @@ internal sealed class AiRouting : IDisposable
         _ = Serve(_stop.Token);
     }
 
+    private readonly SemaphoreSlim _slots = new(32);
+    private async Task LimitedReply(TcpClient client,CancellationToken ct)
+    {
+        try { await Reply(client,ct).ConfigureAwait(false); }
+        finally { _slots.Release(); }
+    }
+
     private async Task Serve(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -49,7 +56,8 @@ internal sealed class AiRouting : IDisposable
             try
             {
                 var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
-                _ = Reply(client, ct);
+                if (!_slots.Wait(0)) client.Dispose();
+                else _ = LimitedReply(client, ct);
             }
             catch (Exception) when (ct.IsCancellationRequested) { return; }
             catch (SocketException)
@@ -98,7 +106,7 @@ internal sealed class AiRouting : IDisposable
             ? (old.Flags & ~9) != 0
             : previous._backup == null || old.Url != previous.Url || old.Flags != 5)
             throw new AiServices.ConfigError(Conflict(old.Flags));
-        Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
+        using var lease = SafeFiles.Guard(StateFile);
         var backup = new Backup(Url, previous?._backup?.Flags ?? old.Flags, previous?.Url,
             previous == null ? old.Url : previous._backup!.InactiveUrl);
         string tmp = StateFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -153,11 +161,12 @@ internal sealed class AiRouting : IDisposable
     internal static bool RecoverState(string path, Func<(int Flags,string Url)> read,
         Action<int,string> set, Func<int,bool> listening)
     {
+        using var lease = SafeFiles.Guard(path);
         Backup? backup = null;
         bool exists = File.Exists(path);
         if (exists)
         {
-            try { backup = JsonSerializer.Deserialize<Backup>(File.ReadAllText(path)); }
+            try { backup = JsonSerializer.Deserialize<Backup>(SafeFiles.Read(path,65536)); }
             catch (JsonException) { /* Interrupted or damaged backup. Never apply its contents. */ }
             if (backup != null && ((backup.Flags & ~9) != 0 || !OwnUrl(backup.Url, out _) ||
                 (backup.Previous != null && !OwnUrl(backup.Previous, out _)))) backup = null;
@@ -174,7 +183,7 @@ internal sealed class AiRouting : IDisposable
         bool matched = backup != null && (current.Url == backup.Url || current.Url == backup.Previous);
         // With no backup, remove only our PAC bit. Keep manual proxy and auto-detect as found.
         int flags = matched && current.Flags == 5 ? backup!.Flags : WithoutPac(current.Flags);
-        string url = matched && current.Flags == 5 ? backup!.InactiveUrl ?? "" : "";
+        string url = matched && current.Flags == 5 ? SafeInactive(backup!.InactiveUrl) : "";
         if (read() != current) throw new AiServices.ConfigError(UiText.Get("Параметры прокси изменились. Повторите подключение."));
         set(flags, url);
         if (read().Url == current.Url) throw new IOException(UiText.Get("Windows не отключила старый сценарий ZapretUI."));
@@ -182,15 +191,21 @@ internal sealed class AiRouting : IDisposable
         return true;
     }
 
+    internal static string SafeInactive(string? url) =>
+        url is {Length: >0 and <=2048} && !url.Any(char.IsControl) &&
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 &&
+        (uri.Scheme == "https" || (uri.Scheme == "http" && uri.IsLoopback)) ? url : "";
+
     private static int WithoutPac(int flags) => (flags & ~4) == 0 ? 1 : flags & ~4;
 
     private static void Restore(Backup backup)
     {
+        using var lease = SafeFiles.Guard(StateFile);
         var curr = Read();
         if (curr.Url == backup.Url)
         {
             Set(curr.Flags == 5 ? backup.Flags : WithoutPac(curr.Flags),
-                curr.Flags == 5 ? backup.InactiveUrl ?? "" : "");
+                curr.Flags == 5 ? SafeInactive(backup.InactiveUrl) : "");
             if (Read().Url == backup.Url) throw new IOException();
         }
         File.Delete(StateFile);

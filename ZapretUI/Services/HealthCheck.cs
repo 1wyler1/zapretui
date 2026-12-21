@@ -22,7 +22,8 @@ internal static partial class HealthCheck
 {
     internal static readonly string[] Required = ["bin/winws2.exe","bin/WinDivert.dll","bin/WinDivert64.sys",
         "bin/cygwin1.dll","lua/zapret-lib.lua","lua/zapret-antidpi.lua","lists/list-google.txt",
-        "lists/list-general.txt","lists/ipset-all.txt","ai/xray.exe","strategies.json"];
+        "lists/list-general.txt","lists/ipset-all.txt","ai/xray.exe","lua/blobs.lua",
+        "lists/list-exclude.txt","lists/ipset-exclude.txt","lists/ipset-telegram.txt"];
     internal static string[] Missing(string core) => Required.Where(path => !File.Exists(Path.Combine(core,path))).ToArray();
     private static string L(string ru,string en) => UiText.English ? en : ru;
     private const HealthLevel Ok = HealthLevel.Ok, Info = HealthLevel.Info, Warn = HealthLevel.Warning;
@@ -67,11 +68,22 @@ internal static partial class HealthCheck
             }
             return Engine(pid.HasValue,other);
         });
+        string startup=L("Автозапуск","Startup");
+        Add(startup,()=>LoginTask.PointsToOtherCopy()
+            ? new(startup,L("Windows запускает другую копию ZapretUI. Включите автозапуск в нужной версии.",
+                "Windows starts another copy of ZapretUI. Enable startup in the intended version."),Warn)
+            : new(startup,L("Другая копия в автозапуске Windows не обнаружена.",
+                "No other copy detected in Windows startup."),Info));
         string files=L("Файлы программы","Application files");
         Add(files,()=>{
             var missing=Missing(core);
+            if (missing.Length == 0)
+            {
+                try { using var verified = RuntimeIntegrity.Verify(core, true); }
+                catch (IOException ex) { return new(files,ex.Message,Warn); }
+            }
             return missing.Length==0
-                ? new(files,L($"На месте все {Required.Length} файлов, включая WinDivert.",$"All {Required.Length} files present, including WinDivert."),Ok)
+                ? new(files,L($"Контрольные суммы движка и Xray совпадают.",$"Engine and Xray checksums verified."),Ok)
                 : new(files,L("Переустановите приложение. Нет файлов — ","Reinstall the app. Missing files — ")+string.Join(", ",missing),Warn);
         });
         Add("Telegram",()=>{

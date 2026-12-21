@@ -110,7 +110,7 @@ void Reject(Action action,string test)
         }
         Check(HealthCheck.Missing(dir).Length==0,"core present");
         var snapshot=HealthCheck.Local(dir,null,false,"http://127.0.0.1/private-pac");
-        Check(snapshot.Count==5 && !HealthCheck.Report(snapshot).Contains("private-pac") && !HealthCheck.Report(snapshot).Contains(dir),"local snapshot");
+        Check(snapshot.Count==6 && snapshot.Any(row=>row.Name is "Автозапуск" or "Startup") && !HealthCheck.Report(snapshot).Contains("private-pac") && !HealthCheck.Report(snapshot).Contains(dir),"local snapshot");
         File.Delete(Path.Combine(dir,"bin/WinDivert64.sys"));
         Check(HealthCheck.Missing(dir).SequenceEqual(new[]{"bin/WinDivert64.sys"}),"missing driver");
         foreach(var lang in new[]{"ru","en"})
@@ -207,16 +207,13 @@ using(var deadline=new CancellationTokenSource(8000))
         await stream.WriteAsync(new byte[]{5,1,0},ct);
         await stream.ReadExactlyAsync(new byte[2],ct);
         await stream.WriteAsync(new byte[]{5,1,0,1,127,0,0,1,(byte)(port>>8),(byte)port},ct);
-        await stream.ReadExactlyAsync(new byte[10],ct);
-        await stream.WriteAsync(new byte[64],ct);
-        using var remote=await destination.AcceptTcpClientAsync(ct);
-        var bytes=new byte[64];
-        await remote.GetStream().ReadExactlyAsync(bytes,ct);
-        Check(bytes.All(x=>x==0),"direct transfer");
-        remote.Close(); client.Close();
+        byte[] denial = new byte[10];
+        await stream.ReadExactlyAsync(denial,ct);
+        Check(denial[1]==2 && !destination.Pending(),"SOCKS denied before local connection");
+        client.Close();
         await session.WaitAsync(ct);
     }
-    Check(logs.Count==1 && logs.Single().Contains("прямой TCP") && !logs.Single().Contains("127.0.0.1"),"direct notification once");
+    Check(logs.IsEmpty,"denied targets stay private");
 }
 var items = StrategyStore.Load();
 Check(items.Count==13,"Strategy count");
@@ -258,7 +255,7 @@ Check(StrategyTester.PlanFor([new(StrategyStore.Restore(allOne,items)!,false,fiv
 Check(ZapretRunner.DllInitializationFailed == -1073741502,"Windows DLL initialization exit code");
 using(var cancelledRunner = new ZapretRunner())
 {
-    try { await cancelledRunner.StartForTestAsync([], false, false, new CancellationToken(true)); Check(false,"expected cancellation"); }
+    try { await cancelledRunner.StartForTestAsync(new StrategyItem(), false, false, new CancellationToken(true)); Check(false,"expected cancellation"); }
     catch(OperationCanceledException) { Check(!cancelledRunner.IsRunning,"cancelled before launch"); }
 }
 string[] Sections(string code) => string.Join(" ",items.Single(x=>x.ShortCode==code).Args).Split(" --new ");
@@ -681,6 +678,7 @@ finally
     foreach (var name in new[]{"synthetic-hosts","profiles","profiles.lock","auto-feeds","auto-feeds.lock"})File.Delete(Path.Combine(root,name));
     Directory.Delete(root);
 }
+await SecurityChecks.Run(Check,Reject,args);
 LanguageChecks.Run(Check);
 RouteChecks.Run(Check);
 await UpdateChecks.Run(Check,args);

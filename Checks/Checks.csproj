@@ -8,6 +8,7 @@
     <SourceDir Condition="'$(SourceDir)' == ''">../ZapretUI</SourceDir>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="$(SourceDir)/runtime.sha256" LogicalName="ZapretUI.runtime.sha256" />
     <Compile Include="$(SourceDir)/Services/*.cs" />
   </ItemGroup>
 </Project>

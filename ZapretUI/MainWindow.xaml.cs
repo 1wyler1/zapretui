@@ -126,6 +126,8 @@ public partial class MainWindow : Window
             _tgProxy.Start();
 
         LoadStrategies();
+        try { _runner.EnsureUserLists(); }
+        catch (Exception ex) { AppendLog(ex.Message); }
         LoadUserDomains();
         UpdatePowerVisuals(_runner.IsRunning);
         _isLoaded = true;
@@ -136,19 +138,13 @@ public partial class MainWindow : Window
         {
             try
             {
-                try { AiDesktop.Clear(); }
+                try { BrokerClient.ClearDesktop(); }
                 finally { RecoverAiRoute(); }
             }
             catch (AiServices.ConfigError ex) { AiMessage(ex.Message, true); }
             catch { AiMessage(UiText.Get("Проверьте hosts и параметры прокси Windows."), true); }
             finally { ReleaseAi(); }
         }
-        try
-        {
-            if (AiServices.CleanLegacyHosts())
-                AppendLog(UiText.Get("[AI] Удалена старая запись Gemini из hosts."));
-        }
-        catch (Exception) { AiMessage(UiText.Get("Не удалось удалить старую запись Gemini. Проверьте hosts."), true); }
     }
 
     private void LoadStrategies()
@@ -163,9 +159,7 @@ public partial class MainWindow : Window
 
         if (_strategies.Count == 0) return;
 
-        // Keep the previous M2 selection valid for tray startup after the profile rename.
-        if (_settings.LastStrategyName == "M2 · Мегабит (SynData + WSize + Disorder)")
-            _settings.LastStrategyName = _strategies.First(s => s.ShortCode == "M2").Name;
+        _settings.LastStrategyName = StrategyStore.UpgradeName(_settings.LastStrategyName);
 
         var saved = _strategies.FirstOrDefault(s => s.Name == _settings.LastStrategyName);
         var replacement = _settings.LastStrategyName?.Split('·')[0].Trim() switch
@@ -183,7 +177,7 @@ public partial class MainWindow : Window
         StrategyList.SelectedItem = initial;
         StrategyList.ScrollIntoView(initial);
         UpdateHeroTelemetry();
-        AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ИНФО] Загружено стратегий: {_strategies.Count}. Выбрана: {initial.Name}"));
+        AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ИНФО] Загружено стратегий: {_strategies.Count}. Выбрана: {initial.LogName}"));
     }
 
     private bool SaveCurrentSettings()
@@ -372,7 +366,7 @@ public partial class MainWindow : Window
                 ct.ThrowIfCancellationRequested();
 
                 ApplyResultToStrategy(res);
-                AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ТЕСТ] {strategy.Name} -> {strategy.ScoreText} {(res.PassedCount > 0 ? $"({res.AvgLatencyMs} ms)" : "")}"));
+                AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ТЕСТ] {strategy.LogName} -> {strategy.ScoreText} {(res.PassedCount > 0 ? $"({res.AvgLatencyMs} ms)" : "")}"));
             }
 
             ct.ThrowIfCancellationRequested();
@@ -398,7 +392,7 @@ public partial class MainWindow : Window
             {
                 var best = preferAdaptive && verified != null ? verified : fastest;
                 ct.ThrowIfCancellationRequested();
-                if (await _runner.StartForTestAsync(best.Strategy.Args, gameFilter, tgBypass, ct))
+                if (await _runner.StartForTestAsync(best.Strategy, gameFilter, tgBypass, ct))
                 {
                     ct.ThrowIfCancellationRequested();
                     if (_runner.IsRunning)
@@ -425,7 +419,7 @@ public partial class MainWindow : Window
                         SaveCurrentSettings();
                         BenchmarkValueText.Text = $"{best.PassedCount}/{best.TotalCount}";
                         BenchmarkValueText.Foreground = best.StableCount == best.TotalCount ? Accent : Amber;
-                        AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ИТОГ] {best.Strategy.Name} · доступно {best.PassedCount}/{best.TotalCount}, стабильно {best.StableCount}/{best.TotalCount}, {best.AvgLatencyMs} мс."));
+                        AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ИТОГ] {best.Strategy.LogName} · доступно {best.PassedCount}/{best.TotalCount}, стабильно {best.StableCount}/{best.TotalCount}, {best.AvgLatencyMs} мс."));
                         return;
                     }
                 }
@@ -468,7 +462,7 @@ public partial class MainWindow : Window
             // The Stop button cancels the comparison, not the pre-existing connection.
             if (!committed && !_exiting && previousActive != null && !_runner.IsRunning)
             {
-                if (_runner.Start(previousActive.Args, gameFilter, tgBypass))
+                if (_runner.Start(previousActive, gameFilter, tgBypass))
                 {
                     _activeStrategy = previousActive;
                     AppendLog(UiText.Format($"[ТЕСТ] Возвращаю стратегию {previousActive.ShortCode}."));
@@ -586,7 +580,7 @@ public partial class MainWindow : Window
         _activeStrategy = selected;
         bool gameFilter = GameFilterCheck.IsChecked == true;
         bool tgBypass = _tgProxy.IsRunning;
-        if (!_runner.Start(selected.Args, gameFilter, tgBypass))
+        if (!_runner.Start(selected, gameFilter, tgBypass))
             UpdatePowerVisuals(false);
     }
 
@@ -664,11 +658,7 @@ public partial class MainWindow : Window
 
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = $"tg://socks?server=127.0.0.1&port={TelegramWsProxy.DefaultPort}",
-                UseShellExecute = true
-            });
+            DesktopShell.OpenTelegram();
             AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [TG-WS] Отправлен запрос настройки прокси в Telegram Desktop."));
         }
         catch (Exception ex)
@@ -702,12 +692,12 @@ public partial class MainWindow : Window
 
     // --- Редактор пользовательских доменов ---
 
-    private string UserIncludePath => Path.Combine(_runner.ListsDir, "list-general-user.txt");
-    private string UserExcludePath => Path.Combine(_runner.ListsDir, "list-exclude-user.txt");
+    private string UserIncludePath => Path.Combine(_runner.UserListsDir, "list-general-user.txt");
+    private string UserExcludePath => Path.Combine(_runner.UserListsDir, "list-exclude-user.txt");
 
     private string? _includeSnapshot, _excludeSnapshot;
     private bool _domainsLoaded;
-    private static string ReadDomains(string path) => File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : "";
+    private static string ReadDomains(string path) => File.Exists(path) ? Encoding.UTF8.GetString(SafeFiles.Read(path, 2*1024*1024)).TrimStart('\uFEFF') : "";
 
     private void LoadUserDomains()
     {
@@ -779,7 +769,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            Directory.CreateDirectory(_runner.ListsDir);
+            using var domainLease = SafeFiles.Guard(UserIncludePath);
             if (!_domainsLoaded || ReadDomains(UserIncludePath) != _includeSnapshot ||
                 ReadDomains(UserExcludePath) != _excludeSnapshot)
                 throw new IOException(UiText.Get("Списки недоступны или изменены вне приложения. Сохраните правки отдельно и заново откройте приложение."));
@@ -852,7 +842,10 @@ public partial class MainWindow : Window
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temp, text, new UTF8Encoding(false));
+            using var lease = SafeFiles.Guard(path);
+            var data = Encoding.UTF8.GetBytes(text);
+            if (data.Length > 2*1024*1024) throw new IOException(UiText.English ? "Domain list exceeds 2 MB." : "Список доменов превышает 2 МБ.");
+            SafeFiles.Create(temp,data);
             File.Move(temp, path, true);
         }
         finally { File.Delete(temp); }
@@ -862,12 +855,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            Directory.CreateDirectory(_runner.ListsDir);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = _runner.ListsDir,
-                UseShellExecute = true
-            });
+            DesktopShell.OpenLists(_runner.UserListsDir);
         }
         catch (Exception ex)
         {
@@ -1326,7 +1314,7 @@ public partial class MainWindow : Window
     {
         if (_profiles == null) return;
         int index = _profiles.Selected;
-        _profile = index < 0 ? null : AiServices.Parse(_profiles.Entries[index].Key);
+        _profile = index < 0 ? null : AiServices.Parse(_profiles.Entries[index].Key) with { Subscription = _profiles.Entries[index].Source != 0 };
         CurrentServer.Content = index < 0 ? null : _rows[index];
         ServerHeading.Text = _profiles.CurrentFeed is { } feed
             ? $"№{feed.Id}  ·  {new Uri(feed.Address).IdnHost}" : UiText.Get("VPN-сервер");
@@ -1394,7 +1382,7 @@ public partial class MainWindow : Window
         if (_changingServer || Servers.SelectedItem is not AiServerView row || _profiles == null) return;
         try
         {
-            var selected = AiServices.Parse(_profiles.Entries[row.Index].Key);
+            var selected = AiServices.Parse(_profiles.Entries[row.Index].Key) with { Subscription = row.FromSubscription };
             _profiles.Select(row.Index);
             _profile = selected;
             CurrentServer.Content = row;
@@ -1600,7 +1588,7 @@ public partial class MainWindow : Window
             UpdateAi();
             AiMessage(UiText.Get("Запускаю локальный VPN…"));
             if (_routing == null) RecoverAiRoute();
-            AiDesktop.Clear();
+            BrokerClient.ClearDesktop();
             tunnel.RouteSeen += domain => Dispatcher.InvokeAsync(() =>
             {
                 if (_tunnel != tunnel) return;
@@ -1722,6 +1710,7 @@ public partial class MainWindow : Window
             _aiMutex.Dispose();
             _tgProxy.Dispose();
             _runner.Dispose();
+            BrokerClient.Close();
             _appLifetime.Dispose();
             LaunchVerifiedSetup();
             base.OnClosed(e);

@@ -30,7 +30,7 @@ internal static class AiServices
     ];
 
     internal sealed class ConfigError(string message) : Exception(message);
-    internal sealed record Profile(string Protocol, object Outbound);
+    internal sealed record Profile(string Protocol, object Outbound, bool Subscription = false);
 
     internal static Profile Parse(string input)
     {
@@ -66,10 +66,10 @@ internal static class AiServices
         string network = Get("type", "tcp").ToLowerInvariant();
         network = network switch { "splithttp" => "xhttp", "websocket" => "ws", _ => network };
         string security = Get("security", uri.Scheme == "trojan" ? "tls" : "none").ToLowerInvariant();
-        if (Get("allowInsecure") is "1" or "true" || Get("insecure") is "1" or "true")
+        if (new[] { "allowInsecure", "insecure" }.Any(k => Get(k,"false").Trim().ToLowerInvariant() is not ("false" or "0")))
             throw new ConfigError(UiText.Get("Ключ отключает проверку сертификата. Нужен профиль с проверкой TLS."));
         if (security is not ("tls" or "reality" or "none") ||
-            (security == "none" && (uri.Scheme == "trojan" || Get("encryption", "none") == "none")))
+            (security == "none" && (uri.Scheme == "trojan" || !Get("encryption").StartsWith("mlkem768x25519plus.", StringComparison.Ordinal))))
             throw new ConfigError(UiText.Get("Нужен защищённый профиль TLS, REALITY или VLESS Encryption."));
         string header = Get("headerType","none").Trim().ToLowerInvariant();
         if (header is not ("none" or "http") || (header == "http" && network is not ("tcp" or "raw")))
@@ -146,9 +146,16 @@ internal static class AiServices
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) throw new FormatException();
             // A link must never introduce file paths, socket options or arbitrary Xray configuration.
+            CheckUnique(root);
             foreach (var field in root.EnumerateObject())
             {
-                if (field.Name.Equals("downloadSettings", StringComparison.OrdinalIgnoreCase) &&
+                if (field.Name is not ("path" or "host" or "mode" or "headers" or "xmux" or "noGRPCHeader" or
+                    "noSSEHeader" or "xPaddingBytes" or "xPaddingObfsMode" or "xPaddingKey" or "xPaddingHeader" or
+                    "xPaddingPlacement" or "xPaddingMethod" or "sessionPlacement" or "sessionKey" or "seqPlacement" or
+                    "seqKey" or "uplinkDataPlacement" or "uplinkDataKey" or "uplinkHTTPMethod" or "scMaxEachPostBytes" or
+                    "scMinPostsIntervalMs" or "scMaxBufferedPosts" or "scStreamUpServerSecs" or "downloadSettings"))
+                    throw new FormatException();
+                if (field.Name == "downloadSettings" &&
                     field.Value.ValueKind != JsonValueKind.Null)
                     ValidateDownload(field.Value);
             }
@@ -158,8 +165,26 @@ internal static class AiServices
         catch (Exception) { throw new ConfigError(UiText.Get("Не удалось прочитать extra для XHTTP. Нужен JSON-объект.")); }
     }
 
+    private static void CheckUnique(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Array)
+            foreach (var child in value.EnumerateArray()) CheckUnique(child);
+        if (value.ValueKind != JsonValueKind.Object) return;
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in value.EnumerateObject())
+        {
+            if (!keys.Add(entry.Name)) throw new FormatException();
+            CheckUnique(entry.Value);
+        }
+    }
+
     private static void ValidateDownload(JsonElement value)
     {
+        if (!value.TryGetProperty("security",out var security) || security.GetString() is not ("tls" or "reality") ||
+            (value.TryGetProperty("address",out var addr) && !NetworkPolicy.PublicHost(addr.GetString() ?? "")) ||
+            (value.TryGetProperty("port",out var port) && (!port.TryGetInt32(out var n) || n is <1 or >65535)) ||
+            (value.TryGetProperty("network",out var network) && network.GetString() is not ("xhttp" or "splithttp")))
+            throw new FormatException();
         foreach (var field in value.EnumerateObject())
         {
             string[]? fields = field.Name switch
@@ -220,29 +245,5 @@ internal static class AiServices
         });
 
     // Remove only tagged entries from older versions, preserving the original bytes.
-    public static bool CleanLegacyHosts() =>
-        CleanLegacyHosts(Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts"));
-
-    internal static bool CleanLegacyHosts(string path)
-    {
-        if (!File.Exists(path)) return false;
-        byte[] bytes = File.ReadAllBytes(path);
-        string source = Encoding.Latin1.GetString(bytes);
-        if (!source.Contains("# ZapretUI Gemini / ")) return false;
-        string clean = Regex.Replace(source,
-            @"\r?\n[0-9.]+ gemini\.google\.com # ZapretUI Gemini / (?:AI Services|Pereval)(?:\r?\n|\z)",
-            match => match.Index + match.Length == source.Length ? "" : Environment.NewLine);
-        if (source == clean) return false;
-        if (source.Contains('\0') || (File.GetAttributes(path) & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) != 0)
-            throw new IOException();
-        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllBytes(temp, Encoding.Latin1.GetBytes(clean));
-            if (!File.ReadAllBytes(path).SequenceEqual(bytes)) throw new IOException();
-            File.Replace(temp, path, null);
-            return true;
-        }
-        finally { File.Delete(temp); }
-    }
+    internal static bool CleanLegacyHosts(string path) => LegacyHosts.CleanLegacyHosts(path);
 }

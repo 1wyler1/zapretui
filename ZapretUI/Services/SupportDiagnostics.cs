@@ -29,21 +29,44 @@ internal static partial class HealthCheck
             string.Join(" ",s.Services.Select(x=>!x.Success ? "FAIL" : x.Unstable ? "WARN" : "OK"));
     }
 
-    internal static HealthItem DomainLists(string include,string exclude)
+    internal static HealthItem DomainLists(string include, string exclude, string[]? activeVpn = null,
+        string? builtInExclude = null)
     {
-        static HashSet<string> Read(string path) => File.Exists(path)
-            ? File.ReadLines(path).Select(x=>x.Split('#',2)[0].Trim().TrimEnd('.')).Where(x=>x.Length>0)
+        static HashSet<string> Read(string? path) => File.Exists(path)
+            ? File.ReadLines(path).Select(x => x.Split('#',2)[0].Trim().TrimEnd('.'))
+                .Where(x => x.Length > 0 && x[0] is not ('!' or ';' or '/'))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
-        var a=Read(include);
-        var b=Read(exclude);
-        int overlap=a.Count(b.Contains);
-        return new(L("Домены","Domains"),
-            L($"Обходить · {a.Count} / Исключения · {b.Count}",$"Bypass · {a.Count} / Exclusions · {b.Count}") +
-            (overlap==0 ? "" : L($". В обоих списках · {overlap}. Уберите повторы.",$". In both lists · {overlap}. Remove duplicates.")),
-            overlap>0 ? Warn : Ok);
+        static bool Matches(string name, HashSet<string> rules)
+        {
+            if (rules.Contains("^" + name)) return true;
+            while (true)
+            {
+                if (rules.Contains(name)) return true;
+                int dot = name.IndexOf('.');
+                if (dot < 0) return false;
+                name = name[(dot + 1)..];
+            }
+        }
+        var a = Read(include);
+        var b = Read(exclude);
+        var system = Read(builtInExclude);
+        var vpn = new HashSet<string>(activeVpn ?? [], StringComparer.OrdinalIgnoreCase);
+        int overlap = 0, routed = 0;
+        foreach (var entry in a)
+        {
+            string host = entry.TrimStart('^');
+            if (Matches(host,b) || Matches(host,system)) overlap++;
+            if (Matches(host,vpn)) routed++;
+        }
+        string text = L($"Обходить · {a.Count} / Исключения · {b.Count}", $"Bypass · {a.Count} / Exclusions · {b.Count}");
+        if (overlap > 0) text += L($". Подпадают под исключения · {overlap}. Проверьте также родительские и встроенные домены.",
+            $". Covered by exclusions · {overlap}. Check parent domains and built-in exclusions.");
+        if (routed > 0) text += L($". Через VPN · {routed}. В браузерах с системным прокси маршрут HTTPS может отличаться.",
+            $". Also routed via VPN · {routed}. HTTPS routing may differ in browsers using the system proxy.");
+        return new(L("Домены","Domains"), text, overlap + routed > 0 ? Warn : Ok);
     }
 
-    internal static IEnumerable<HealthItem> Support(string core,string include,string exclude,string[] domains,bool ai,int port)
+    internal static IEnumerable<HealthItem> Support(string core,string include,string exclude,string[] domains,bool ai,int port,string[]? activeVpn = null)
     {
         HealthItem Check(string name,Func<HealthItem> probe)
         {
@@ -53,8 +76,11 @@ internal static partial class HealthCheck
             using var identity=WindowsIdentity.GetCurrent();
             bool admin=new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
             return new("Windows",$"{Environment.OSVersion.Version} · {RuntimeInformation.OSArchitecture} · .NET {Environment.Version} · " +
-                (admin ? L("права администратора","administrator") : L("для WinDivert нужны права администратора","WinDivert needs administrator rights")),admin ? Info : Warn);
+                (admin ? L("интерфейс запущен с повышением","elevated interface") : L("обычные права","standard privileges")),admin ? Warn : Info);
         });
+        yield return Check("ZapretUI.Network",()=> BrokerClient.Ready()
+            ? new("ZapretUI.Network",L("служба доступна","service available"),Info)
+            : new("ZapretUI.Network",L("проверьте установку службы","check service installation"),Warn));
         yield return Check("ZapretUI",()=>{
             using var p=Process.GetCurrentProcess();
             return new("ZapretUI",$"{p.WorkingSet64/1048576} MiB RAM · {p.PrivateMemorySize64/1048576} MiB private · " +
@@ -77,7 +103,7 @@ internal static partial class HealthCheck
             return new("Core",empty.Length>0 ? L("Пустые файлы · ","Empty files · ")+string.Join(", ",empty)
                 : L("Среди найденных файлов нет пустых.","No empty files among those found."),empty.Length>0 ? Warn : Info);
         });
-        yield return Check(L("Домены","Domains"),()=>DomainLists(include,exclude));
+        yield return Check(L("Домены","Domains"),()=>DomainLists(include,exclude,activeVpn,Path.Combine(core,"lists","list-exclude.txt")));
         yield return Check("AG_LS_PROXY",()=>{
             bool configured=AiDesktop.HasAntigravityProxy(AiServices.DomainsFor([AiServices.Sites[0]]));
             return new("AG_LS_PROXY",configured

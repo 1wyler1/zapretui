@@ -15,7 +15,7 @@ public sealed class TelegramWsProxy : IDisposable
 {
     // INCY uses 10808 for its local proxy. Keep the Telegram endpoint stable across restarts.
     public const int DefaultPort = 10828;
-    internal const string GatewayAddress = "149.154.167.220";
+    internal const string GatewayAddress = StrategyStore.TelegramGateway;
     private static readonly IPAddress MainGatewayIp = IPAddress.Parse(GatewayAddress);
 
     private TcpListener? _listener;
@@ -199,6 +199,26 @@ public sealed class TelegramWsProxy : IDisposable
         }
     }
 
+    private readonly SemaphoreSlim _slots = new(128);
+    // Telegram publishes these networks at https://core.telegram.org/resources/cidr.txt
+    private static readonly System.Net.IPNetwork[] Networks = new[] {
+        "91.108.56.0/22","91.108.4.0/22","91.108.8.0/22","91.108.16.0/22","91.108.12.0/22",
+        "149.154.160.0/20","91.105.192.0/23","91.108.20.0/22","185.76.151.0/24",
+        "2001:b28:f23d::/48","2001:b28:f23f::/48","2001:67c:4e8::/48","2001:b28:f23c::/48","2a0a:f280::/32"
+    }.Select(System.Net.IPNetwork.Parse).ToArray();
+
+    internal static bool Allowed(IPAddress ip, int port)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        return port is 80 or 443 or 5222 && Networks.Any(n => n.Contains(ip));
+    }
+
+    private async Task ServeClient(TcpClient client, CancellationToken token)
+    {
+        try { await HandleClientAsync(client, token).ConfigureAwait(false); }
+        finally { _slots.Release(); }
+    }
+
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -206,7 +226,8 @@ public sealed class TelegramWsProxy : IDisposable
             try
             {
                 var client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
-                _ = HandleClientAsync(client, ct);
+                if (!_slots.Wait(0)) client.Dispose();
+                else _ = ServeClient(client, ct);
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
@@ -285,6 +306,18 @@ public sealed class TelegramWsProxy : IDisposable
                     var portBuf = new byte[2];
                     if (!await ReadExactAsync(stream, portBuf, 2, hello)) return;
                     dstPort = BinaryPrimitives.ReadUInt16BigEndian(portBuf);
+                    // Pin the approved IP before acknowledging CONNECT. Never resolve an arbitrary SOCKS name.
+                    IPAddress? target = null;
+                    if (IPAddress.TryParse(dstHost, out var literal)) target = literal;
+                    else if (dstHost.EndsWith(".telegram.org", StringComparison.OrdinalIgnoreCase)
+                        && Uri.CheckHostName(dstHost) == UriHostNameType.Dns)
+                        target = (await Dns.GetHostAddressesAsync(dstHost, hello)).FirstOrDefault(ip => Allowed(ip,dstPort));
+                    if (target == null || !Allowed(target,dstPort))
+                    {
+                        await stream.WriteAsync(new byte[] {5,2,0,1,0,0,0,0,0,0},hello);
+                        return;
+                    }
+                    dstHost = target.ToString();
 
                     await stream.WriteAsync(new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, hello);
 
@@ -374,7 +407,7 @@ public sealed class TelegramWsProxy : IDisposable
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         }
         ct.ThrowIfCancellationRequested();
-        var unique = Routes(dc, ips, cachedFirst ? cached : null);
+        var unique = Routes(dc, ips.Where(ip=>Allowed(ip,443)).ToArray(), cachedFirst ? cached : null);
         if (unique.Length == 0)
         {
             if (_loggedDcErr.TryAdd(dc, true))
@@ -549,16 +582,8 @@ public sealed class TelegramWsProxy : IDisposable
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
 
-        if (IPAddress.TryParse(host, out var parsedIp))
-        {
-            await remote.ConnectAsync(parsedIp, port, timeoutCts.Token);
-        }
-        else
-        {
-            var ips = await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, timeoutCts.Token);
-            if (ips.Length == 0) return;
-            await remote.ConnectAsync(ips[0], port, timeoutCts.Token);
-        }
+        if (!IPAddress.TryParse(host, out var parsedIp) || !Allowed(parsedIp,port)) return;
+        await remote.ConnectAsync(parsedIp, port, timeoutCts.Token);
 
         await using var remoteStream = remote.GetStream();
         await remoteStream.WriteAsync(firstChunk, ct);

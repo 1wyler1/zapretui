@@ -29,10 +29,11 @@ internal static class UserDataPaths
     private static void MigrateGroup(string root, string group, params string[] names)
     {
         string previous = Path.Combine(root, PreviousFolder);
-        if (!Directory.Exists(previous)) return;
         string current = Path.Combine(root, Folder);
         string marker = Path.Combine(current, $".zapretui-{group}-v1");
+        using var lease = SafeFiles.Guard(marker);
         if (File.Exists(marker)) return;
+        // Mark clean installations too. A legacy directory appearing later must not resurrect old data.
         foreach (var dir in new[] { previous, current })
             if (Directory.Exists(dir) && File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("Unexpected link in the data directory.");
@@ -42,6 +43,7 @@ internal static class UserDataPaths
             string from = Path.Combine(previous, name);
             string to = Path.Combine(current, name);
             if (!File.Exists(from) || File.Exists(to)) continue;
+            using var previousLease = SafeFiles.Guard(from);
             if (File.GetAttributes(from).HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("Unexpected link in the data files.");
             // A PAC recovery record must have only one owner. Keep older settings
