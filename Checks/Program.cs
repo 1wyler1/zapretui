@@ -350,6 +350,31 @@ using(var stableClient = new HttpClient(new SequenceHandler([Gateway(),Gateway()
 }
 using(var stableClient = new HttpClient(new SequenceHandler([Gateway(),Gateway(),Gateway()])))
     Check(await StrategyTester.ConfirmStableAsync(stableClient,new("Discord","https://example.invalid"),default) is { Success:true,Unstable:false }, "Stable confirmed");
+ProbeResult Dc(int ms) => new("Discord",true,ms);
+Check(!StrategyTester.LargeSpread(50,149) && !StrategyTester.LargeSpread(250,400)
+    && StrategyTester.LargeSpread(200,100),"absolute and relative retry thresholds");
+Check(StrategyTester.Aggregate(Dc(86),Dc(89)).LatencyMs==88,"two-sample median rounding");
+var spike45=StrategyTester.Aggregate(Dc(772),Dc(70),Dc(88));
+Check(spike45 is {LatencyMs:88,Unstable:true,ThreeSucceeded:true,Success:true}
+    && ServiceStatus.FromProbe(spike45).Hint.Contains("3/3"),"spike is not a failed attempt");
+Check(StrategyTester.Aggregate(Dc(88),Dc(772),Dc(70))==spike45
+    && StrategyTester.Aggregate(Dc(70),Dc(88),Dc(772))==spike45,"median independent of order");
+var jitter45=RunCase(1,0,0,0,0);
+jitter45.Probes.RemoveAll(p=>p.ShortName=="Discord");
+jitter45.Probes.Add(spike45);
+Check(StrategyTester.PlanFor([five,jitter45])!.Discord=="V1","consistent replies before latency");
+var dropped45=RunCase(2,0,0,0,0);
+dropped45.Probes.RemoveAll(p=>p.ShortName=="Discord");
+dropped45.Probes.Add(Dc(35) with {Unstable=true});
+Check(StrategyTester.PlanFor([dropped45,jitter45])!.Discord=="V2","jitter before missing responses");
+Check(!StrategyTester.PreservesCoverage(dropped45,jitter45),"don't replace jitter with failure");
+using(var delayed45=new HttpClient(new DelayedGateway45([Gateway(),Gateway(),Gateway()])))
+    Check((await StrategyTester.ProbeTwiceAsync(delayed45,new("Discord","https://example.invalid"),default))
+        is {ThreeSucceeded:true,Unstable:true},"automatic third sample");
+using(var delayedS1=new HttpClient(new DelayedGateway45([Gateway(),Gateway(),Gateway()])))
+    Check((await StrategyTester.ConfirmStableAsync(delayedS1,new("Discord","https://example.invalid"),default))
+        is {ThreeSucceeded:true,Unstable:true},"S1 capped at three");
+Check((await Simulate("Discord",new HttpResponseMessage(HttpStatusCode.TooManyRequests))).Error!.StartsWith("HTTP 429"),"no retry on rate limit");
 var partial=await Simulate("Discord",Html(),Gateway());
 Check(partial is { Success:true,Unstable:true } && ServiceStatus.FromProbe(partial).Hint.Contains("1 из 2"),"one transient failure");
 Check(!(await Simulate("X",Html(),Html())).Success,"X block page");
@@ -666,6 +691,15 @@ sealed class FakeHandler(string body):HttpMessageHandler
         Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(body)});
 }
 
+sealed class DelayedGateway45(HttpResponseMessage[] replies):HttpMessageHandler
+{
+    private int index;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+    {
+        if(index==0) await Task.Delay(220,ct);
+        return replies[index++];
+    }
+}
 sealed class SequenceHandler(HttpResponseMessage[] responses):HttpMessageHandler
 {
     private int _i;

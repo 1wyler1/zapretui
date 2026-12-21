@@ -538,6 +538,7 @@ internal static class UiText
             { "Превью YouTube", "YouTube thumbnails" },
             { "Проверка не пройдена", "Test failed" },
             { " · {0} попыток. {1}", " · {0} attempts. {1}" },
+            { "Разброс отклика от {0} до {1} мс", "Response times ranged from {0} to {1} ms" },
             { "2 из 3", "2 of 3" },
             { "1 из 2", "1 of 2" },
             { "Adaptive подбирает стратегию отдельно для YouTube, Discord и X. При смене сети повторите проверку.", "Adaptive picks a strategy for each service, including YouTube, Discord and X. Run the test again if you change networks." },

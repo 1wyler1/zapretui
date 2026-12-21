@@ -1,0 +1,68 @@
+using System.IO;
+
+namespace ZapretUI.Services;
+
+internal static class ReleaseHistory
+{
+    internal static Version? Previous(string marker, Version current)
+    {
+        var parts = marker.Split('|');
+        if (parts.Length != 2 || parts[0] != GitHubUpdates.Label(current) ||
+            !Version.TryParse(parts[1], out var old) || old.Build < 0) return null;
+        var version = new Version(old.Major, old.Minor, old.Build);
+        return version < current ? version : null;
+    }
+
+    internal static string Installed(Version current, bool english)
+    {
+        Version? previous = null;
+        try
+        {
+            var file = new FileInfo(Path.Combine(AppContext.BaseDirectory, "upgrade-from.txt"));
+            if (file.Exists && file.Length <= 96)
+                previous = Previous(File.ReadAllText(file.FullName), current);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        var app = typeof(ReleaseHistory).Assembly;
+        var history = new Dictionary<string, string>();
+        const string prefix = "ZapretUI.Changes-";
+        foreach (var name in app.GetManifestResourceNames())
+        {
+            if (!name.StartsWith(prefix, StringComparison.Ordinal) || !name.EndsWith(".txt", StringComparison.Ordinal)) continue;
+            using var reader = new StreamReader(app.GetManifestResourceStream(name)!);
+            history[name[prefix.Length..^4]] = reader.ReadToEnd();
+        }
+        return Format(history, previous, current, english);
+    }
+
+    internal static string Available(AppRelease release, Version current, bool english)
+    {
+        if (release.History == null) return release.Notes;
+        var text = Format(release.History, current, Version.Parse(release.Version), english);
+        return text.Length > 0 ? text : release.Notes;
+    }
+
+    internal static string Format(Dictionary<string,string> history, Version? previous, Version latest, bool english)
+    {
+        if (!history.TryGetValue(latest.ToString(), out var current) || string.IsNullOrWhiteSpace(current)) return "";
+        string Localize(string notes)
+        {
+            var parts = notes.ReplaceLineEndings("\n").Split("\n\nEnglish\n", 2);
+            return parts[english && parts.Length == 2 ? 1 : 0].Trim().Replace("\n•", "\n\n•");
+        }
+
+        var sections = new List<string> { Localize(current) };
+        if (previous != null)
+        {
+            var older = new SortedDictionary<Version,string>();
+            foreach (var (key, notes) in history)
+                if (Version.TryParse(key, out var v) && v.Build >= 0 && v.Revision < 0 &&
+                    v > previous && v < latest && !string.IsNullOrWhiteSpace(notes))
+                    older[v] = notes;
+            foreach (var (version, notes) in older.Reverse())
+                sections.Add($"ZapretUI {GitHubUpdates.Label(version)}\n\n{Localize(notes)}");
+        }
+        return string.Join("\n\n", sections);
+    }
+}

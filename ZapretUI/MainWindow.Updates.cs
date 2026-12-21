@@ -23,13 +23,11 @@ public partial class MainWindow
     {
 
         var version = GitHubUpdates.Current;
-        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream($"ZapretUI.Changes-{version}.txt");
-        if (stream != null)
+        var notes = ReleaseHistory.Installed(version, UiText.English);
+        if (notes.Length > 0)
         {
-            using var reader = new StreamReader(stream);
-            var notes = reader.ReadToEnd().ReplaceLineEndings("\n").Split("\n\nEnglish\n", 2);
             InstalledHeading.Text = UiText.Get("Что нового в ") + GitHubUpdates.Label(version);
-            InstalledNotes.Text = notes[UiText.English && notes.Length == 2 ? 1 : 0].Trim().Replace("\n•", "\n\n•");
+            InstalledNotes.Text = notes;
             InstalledChanges.Visibility = Visibility.Visible;
         }
 
@@ -102,7 +100,7 @@ public partial class MainWindow
                 ReleaseStatus.Text=UiText.Get("Доступно обновление до версии ")+version;
                 ReleaseVersionText.Text=UiText.Get("Обновить до ")+version;
                 ReleaseHeading.Text=UiText.Get("Что нового в ")+version;
-                ReleaseNotes.Text=r.Notes;
+                ReleaseNotes.Text = ReleaseHistory.Available(r, GitHubUpdates.Current, UiText.English);
                 InstallRelease.Content=UiText.Format($"Скачать и установить  ·  {r.Size/1048576d:F1} МБ");
                 if (notify && !IsVisible && _settings.BackgroundAlerts)
                     _tray?.ShowBalloonTip(5000,"ZapretUI",ReleaseStatus.Text+UiText.Get(" · Настройки → Обновления"),System.Windows.Forms.ToolTipIcon.Info);

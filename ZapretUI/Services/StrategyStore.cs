@@ -17,7 +17,8 @@ public sealed record ServiceStatus(string Label, bool Success, string Hint, bool
         };
         string name = probe.ShortName == "YT-Img" ? UiText.Get("Превью YouTube") : label;
         string detail = probe.Success ? UiText.Format($"{probe.LatencyMs} мс") : probe.Error ?? UiText.Get("Проверка не пройдена");
-        if (probe.Unstable) detail += UiText.Format($" · {(probe.TwoOfThree ? UiText.Get("2 из 3") : UiText.Get("1 из 2"))} попыток. {probe.Error}");
+        if (probe.Unstable && probe.ThreeSucceeded) detail += $" · 3/3 · {probe.Error}";
+        else if (probe.Unstable) detail += UiText.Format($" · {(probe.TwoOfThree ? UiText.Get("2 из 3") : UiText.Get("1 из 2"))} попыток. {probe.Error}");
         return new(label, probe.Success, $"{name} · {detail}", probe.Unstable);
     }
 }

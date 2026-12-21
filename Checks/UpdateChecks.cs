@@ -19,6 +19,25 @@ internal static class UpdateChecks
         check(GitHubUpdates.Verify(Pack(),current,pub)==r,"signed notes");
         check(GitHubUpdates.Verify(Pack(),new(1,1,0),pub)==null,"same release");
         check(GitHubUpdates.Verify(Pack(),new(1,2,0),pub)==null,"older release");
+        var latest = new Version(1,0,45);
+        var previous = ReleaseHistory.Previous("1.0.45|1.0.3.0", latest);
+        check(previous == new Version(1,0,3), "installer normalizes file version");
+        check(ReleaseHistory.Previous("1.0.4|1.0.3.0", latest)==null &&
+            ReleaseHistory.Previous("1.0.45|1.0.45.0", latest)==null &&
+            ReleaseHistory.Previous("1.0.45|", latest)==null, "ignore stale, same and fresh install markers");
+        var upgrade = r with {Version="1.0.45", History=new()
+        {
+            ["1.0.45"]="новое\n\nEnglish\nlatest", ["1.0.3"]="old", ["1.0.4"]="пропущено\n\nEnglish\nmissed",
+            ["1.0.100"]="future", ["bad"]="ignored"
+        }};
+        var payload=JsonSerializer.SerializeToUtf8Bytes(upgrade);
+        var signedHistory=JsonSerializer.SerializeToUtf8Bytes(new {Data=payload,Signature=key.SignData(payload,HashAlgorithmName.SHA256)});
+        var found=GitHubUpdates.Verify(signedHistory,previous!,pub)!;
+        check(ReleaseHistory.Available(found,previous!,false)=="новое\n\nZapretUI 1.0.4\n\nпропущено","upgrade across 1.0.4");
+        check(ReleaseHistory.Available(found,new(1,0,4),true)=="latest","direct upgrade");
+        check(ReleaseHistory.Format(found.History!,null,latest,false)=="новое","fresh install");
+        check(ReleaseHistory.Available(r,current,false)==r.Notes,"old signed manifest");
+        check(GitHubUpdates.Verify(signedHistory,latest,pub)==null,"no repeated update");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}

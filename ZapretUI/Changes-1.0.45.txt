@@ -4,6 +4,14 @@
 • Можно подключить только свои сайты, оставив нейросети выключенными. Правило действует на весь домен и его поддомены в браузерах с системным прокси Windows для HTTPS и WSS на порту 443.
 • Список можно редактировать при активном VPN. При сохранении изменений ZapretUI кратковременно переподключит VPN. Если удалить последний домен и все нейросети выключены, VPN отключится.
 
+Проверка стратегий
+
+• Если время двух ответов сильно различается, ZapretUI делает третий замер и показывает медиану. При выборе правил для каждого сервиса Adaptive учитывает скачки задержки и пропущенные ответы.
+
+Обновления
+
+• После обновления в разделе «Настройки → Обновления» видны изменения всех пропущенных версий. Например, при переходе с 1.0.3 на 1.0.45 вы увидите также изменения 1.0.4.
+
 Интерфейс
 
 • Пока серверов нет, доступна одна кнопка «Добавить первый сервер». После импорта появляются кнопки подключения, проверки и добавления следующего сервера.
@@ -20,6 +28,14 @@ VPN sites
 • Add up to 100 domains in AI Services → VPN sites. Paste one domain or URL per line. Only unique hostnames are saved.
 • Use your VPN for custom sites with all AI services switched off. Rules cover the domain and its subdomains in browsers using the Windows system proxy for HTTPS and WSS on port 443.
 • Edit the list while connected. Saving changes briefly reconnects the VPN. Removing the last domain with all AI services off disconnects it.
+
+Strategy testing
+
+• When two response times differ substantially, ZapretUI takes a third measurement and reports the median. Adaptive considers latency spikes and failed requests separately for each service.
+
+Updates
+
+• Settings → Updates now shows changes from every version you skipped. For example, upgrading from 1.0.3 to 1.0.45 also shows the changes in 1.0.4.
 
 Interface
 
