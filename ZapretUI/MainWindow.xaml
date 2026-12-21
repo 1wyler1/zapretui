@@ -1576,17 +1576,17 @@
                             </DockPanel>
                         </Border>
                         <StackPanel x:Name="ReleaseDetails" Visibility="Collapsed">
+                            <Button x:Name="InstallRelease" Click="InstallRelease_Click" Style="{StaticResource Primary}" Height="41" Margin="0,0,0,12"/>
+                            <DockPanel x:Name="DownloadRow" Visibility="Collapsed" Margin="0,0,0,12">
+                                <Button DockPanel.Dock="Right" x:Name="CancelRelease" Style="{StaticResource Action}" Content="{ui:Loc 'Отменить'}" Click="CancelRelease_Click"/>
+                                <ProgressBar x:Name="ReleaseProgress" Maximum="100" Height="5" Margin="0,0,16,0" Foreground="{DynamicResource ThemeHighlight}"/>
+                            </DockPanel>
                             <Border Style="{StaticResource Surface}" Background="{DynamicResource ThemeTint}" Padding="16">
                                 <StackPanel>
                                     <TextBlock x:Name="ReleaseHeading" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}"/>
                                     <TextBlock x:Name="ReleaseNotes" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,0"/>
                                 </StackPanel>
                             </Border>
-                            <DockPanel x:Name="DownloadRow" Visibility="Collapsed" Margin="0,10,0,0">
-                                <Button DockPanel.Dock="Right" x:Name="CancelRelease" Style="{StaticResource Action}" Content="{ui:Loc 'Отменить'}" Click="CancelRelease_Click"/>
-                                <ProgressBar x:Name="ReleaseProgress" Maximum="100" Height="5" Margin="0,0,16,0" Foreground="{DynamicResource ThemeHighlight}"/>
-                            </DockPanel>
-                            <Button x:Name="InstallRelease" Click="InstallRelease_Click" Style="{StaticResource Primary}" Height="41" Margin="0,14,0,0"/>
                         </StackPanel>
                         <Border x:Name="InstalledChanges" Visibility="Collapsed" Style="{StaticResource Surface}" Padding="16" Margin="0,10,0,0">
                             <StackPanel>

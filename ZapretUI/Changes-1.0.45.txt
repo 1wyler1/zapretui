@@ -10,6 +10,7 @@
 
 Обновления
 
+• Кнопка «Скачать и установить» и прогресс загрузки теперь над списком изменений. Список отображается только на выбранном языке и переключается сразу после сохранения настройки.
 • После обновления в разделе «Настройки → Обновления» видны изменения всех пропущенных версий. Например, при переходе с 1.0.3 на 1.0.45 вы увидите также изменения 1.0.4.
 
 Интерфейс
@@ -35,6 +36,7 @@ Strategy testing
 
 Updates
 
+• The download button and progress bar now appear above the release notes. Notes switch to your selected language as soon as you save it.
 • Settings → Updates now shows changes from every version you skipped. For example, upgrading from 1.0.3 to 1.0.45 also shows the changes in 1.0.4.
 
 Interface

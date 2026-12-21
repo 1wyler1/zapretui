@@ -38,6 +38,11 @@ internal static class UpdateChecks
         check(ReleaseHistory.Format(found.History!,null,latest,false)=="новое","fresh install");
         check(ReleaseHistory.Available(r,current,false)==r.Notes,"old signed manifest");
         check(GitHubUpdates.Verify(signedHistory,latest,pub)==null,"no repeated update");
+        var legacy = r with { Notes="Раздел\r\n\r\n• Текст\r\nEnglish \r\nSection\r\n\r\n• Text\r\n\r\nРанее · Earlier versions\r\nmixed" };
+        check(ReleaseHistory.Available(legacy,current,false)=="Раздел\n• Текст","legacy RU only");
+        check(ReleaseHistory.Available(legacy,current,true)=="Section\n• Text","legacy EN only");
+        check(ReleaseHistory.Available(legacy with {History=new()},current,true)=="Section\n• Text","empty history fallback");
+        check(ReleaseHistory.Available(found,previous!,true)=="latest\n\nZapretUI 1.0.4\n\nmissed","all skipped EN only");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}
