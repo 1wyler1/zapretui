@@ -840,7 +840,7 @@
                                         </UniformGrid.Resources>
                                     </UniformGrid>
                                 </Grid>
-                                <TextBlock Grid.Row="3" Margin="2,6,0,11" Foreground="#94A6B6" TextWrapping="Wrap" FontSize="12" LineHeight="17" Text="{ui:Loc 'В Firefox включите системный прокси. Для ChatGPT и Codex приложение временно меняет файл hosts Windows для всех программ.'}"/>
+                                <TextBlock Grid.Row="3" Margin="2,6,0,11" Foreground="#94A6B6" TextWrapping="Wrap" FontSize="12" LineHeight="17" Text="{ui:Loc 'Для Antigravity, ChatGPT и Codex временно меняется hosts Windows для всех программ. В Firefox включите системный прокси.'}"/>
                                 <DockPanel x:Name="AiActions" Grid.Row="4" Height="42">
                                     <Button x:Name="TestAi" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Margin="9,0,0,0" MinWidth="150" Click="TestAi_Click" Content="{ui:Loc 'Проверить'}" IsEnabled="False" ToolTip="{ui:Loc 'Проверить сайты после подключения'}"/>
                                     <Button x:Name="AiConnect" Style="{StaticResource AiButton}" FontSize="14" Click="AiConnect_Click" Content="{ui:Loc 'Подключить'}"/>
@@ -1589,6 +1589,13 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        <WrapPanel Margin="0,10,0,2">
+                            <Button x:Name="HealthNetwork" Style="{StaticResource Action}" Foreground="{DynamicResource ThemeHighlight}" Click="HealthNetwork_Click" Content="{ui:Loc 'Проверить сеть'}" Margin="0,0,8,4"/>
+                            <Button x:Name="HealthSave" Style="{StaticResource Action}" Click="HealthSave_Click" Content="{ui:Loc 'Сохранить .txt'}" IsEnabled="False" Margin="0,0,8,4"/>
+                            <Button x:Name="HealthCopy" Style="{StaticResource Action}" Click="HealthCopy_Click" Content="{ui:Loc 'Копировать отчёт'}" IsEnabled="False" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource ThemeNote}" FontSize="12" Margin="0,0,0,6"
+                                   Text="{ui:Loc '«Проверить сеть» подключается к GitHub, YouTube, Discord, X и выбранным сервисам активного VPN в AI Services. Проверяется соединение, без входа в аккаунт. Отчёт можно открыть перед отправкой. Он не содержит IP, ключей или текста журнала.'}"/>
                         <ItemsControl x:Name="HealthRows" Margin="0,4">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -1617,14 +1624,6 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <DockPanel Margin="0,8,0,0">
-                            <Button x:Name="HealthCopy" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="HealthCopy_Click" IsEnabled="False"
-                                    Content="{ui:Loc 'Копировать отчёт'}" Margin="8,0,0,0"/>
-                            <Button x:Name="HealthNetwork" DockPanel.Dock="Left" Style="{StaticResource Action}" HorizontalAlignment="Left"
-                                    Foreground="{DynamicResource ThemeHighlight}" Click="HealthNetwork_Click" Content="{ui:Loc 'Проверить сеть'}"/>
-                        </DockPanel>
-                        <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#A7B5C5" FontSize="12"
-                                   Text="{ui:Loc 'Проверка сети обращается к github.com напрямую. Отчёт не содержит адресов устройств, ключей и журнала.'}"/>
                     </StackPanel>
                     <StackPanel x:Name="SystemPage" Visibility="Collapsed">
                         <Border x:Name="GameFilterRow" Padding="0,16" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
