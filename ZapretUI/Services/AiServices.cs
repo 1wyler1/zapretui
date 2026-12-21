@@ -8,7 +8,11 @@ namespace ZapretUI.Services;
 
 internal static class AiServices
 {
-    internal sealed record Site(string Name, string[] Domains);
+    internal sealed record Site(string Name, string[] Domains)
+    {
+        // Name is also the persisted selection key for older versions.
+        internal string Label => Name == "Gemini" ? "Gemini + Antigravity" : Name;
+    }
     internal static string[] DomainsFor(Site[] sites) =>
         sites.SelectMany(s => s.Domains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -17,7 +21,8 @@ internal static class AiServices
         new("Gemini", ["gemini.google.com", "gemini.gstatic.com", "geminiweb-pa.clients.google.com",
             "geminiweb-pa.clients6.google.com", "geminiweb-pa.googleapis.com", "bard.google.com",
             "generativelanguage.googleapis.com", "proactivebackend-pa.googleapis.com", "robinfrontend-pa.googleapis.com",
-            "waa-pa.clients6.google.com", "signaler-pa.clients6.google.com"]),
+            "waa-pa.clients6.google.com", "signaler-pa.clients6.google.com",
+            .. AiDesktop.Antigravity.Select(t => t.Name)]),
         new("ChatGPT + Codex", ["chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com"]),
         new("Claude", ["claude.ai", "claudeusercontent.com"]),
         new("AI Studio", ["aistudio.google.com", "generativelanguage.googleapis.com",

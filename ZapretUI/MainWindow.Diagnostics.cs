@@ -8,6 +8,7 @@ public partial class MainWindow
     private CancellationTokenSource? _healthTask;
     private string _healthReport = "";
     private bool _withNetwork;
+    private readonly SupportEvents _supportEvents = new();
 
     private void LogHealth_Click(object sender, RoutedEventArgs e)
     {
@@ -27,33 +28,59 @@ public partial class MainWindow
         _healthTask = task;
         _withNetwork = network;
         HealthRefresh.Content = network ? (UiText.English ? "Repeat all" : "Повторить всё") : UiText.Get("Проверить снова");
-        HealthRefresh.IsEnabled = HealthNetwork.IsEnabled = HealthCopy.IsEnabled = false;
+        HealthRefresh.IsEnabled = HealthNetwork.IsEnabled = HealthCopy.IsEnabled = HealthSave.IsEnabled = false;
         HealthRows.ItemsSource = null;
         HealthTitle.Text = UiText.English ? "Running checks…" : "Идёт проверка…";
-        HealthSummary.Text = network ? "DNS  ·  TCP  ·  TLS  ·  github.com" :
+        HealthSummary.Text = network ? "DNS  ·  TCP  ·  TLS" :
             UiText.English ? "Local checks only" : "Только на этом компьютере";
         try
         {
             var pid = _runner.CurrentPid;
             var bridge = _tgProxy.IsRunning;
             var route = _routing?.Url;
-            var results = await Task.Run(() => HealthCheck.Local(_runner.CoreDir, pid, bridge, route),task.Token);
+            var tunnel=_tunnel;
+            bool ai=tunnel is { Running:true };
+            var sites=ai ? Selection() : Array.Empty<AiServices.Site>();
+            int port=_tunnel?.Port ?? 0;
+            var domains=AiServices.DomainsFor(sites);
+            var selected=StrategyList.SelectedItem as StrategyItem;
+            var strategy=new HealthItem(UiText.English ? "Strategy" : "Стратегия",
+                (UiText.English ? "Active / selected" : "Активна / выбрана") +
+                $" · {HealthCheck.Code(pid.HasValue ? _activeStrategy?.ShortCode : null)} / {HealthCheck.Code(selected?.ShortCode)} · GameFilter {(GameFilterCheck.IsChecked==true?"ON":"OFF")}", HealthLevel.Info);
+            var tested=_strategies.Where(s=>s.Services.Length>0 || s.Plan!=null).Select(HealthCheck.StrategySummary).ToArray();
+            var events=_supportEvents.Snapshot();
+            var results = await Task.Run(() => {
+                var rows=HealthCheck.Local(_runner.CoreDir,pid,bridge,route);
+                rows.Add(strategy);
+                rows.AddRange(HealthCheck.Support(_runner.CoreDir,UserIncludePath,UserExcludePath,domains,ai,port));
+                rows.Add(events);
+                return rows;
+            },task.Token);
             task.Token.ThrowIfCancellationRequested();
             HealthRows.ItemsSource = results.ToArray();
             if (network)
             {
-                results.AddRange(await HealthCheck.Network(task.Token));
+                var probes=HealthCheck.Network(domains,task.Token);
+                var vpn=Task.WhenAll(sites.Select(site=>HealthCheck.CheckAi(site,tunnel!.TestAsync,task.Token)));
+                await Task.WhenAll(probes,vpn);
                 task.Token.ThrowIfCancellationRequested();
-                HealthRows.ItemsSource = results;
+                results.AddRange(await probes);
+                results.AddRange(await vpn);
+                if(pid!=_runner.CurrentPid || tunnel!=_tunnel || bridge!=_tgProxy.IsRunning)
+                    results.Add(new("ZapretUI",UiText.English ? "Connection changed. Repeat the check." : "Подключение изменилось. Повторите проверку.",HealthLevel.Warning));
             }
+            results=results.OrderByDescending(row=>row.Warning).ToList();
+            if(tested.Length>0) results.Add(new HealthItem(UiText.English ? "Strategy results" : "Результаты стратегий",
+                "YT / YT-img / Discord / CDN / X\n"+string.Join("\n",tested),HealthLevel.Info));
+            HealthRows.ItemsSource=results;
             int warnings = results.Count(r => r.Warning);
             HealthTitle.Text = warnings == 0
                 ? UiText.English ? "No issues found" : "Проблем не обнаружено"
                 : UiText.English ? $"Needs attention · {warnings}" : $"Требуют внимания · {warnings}";
             HealthSummary.Text = (UiText.English ? $"Checks · {results.Count}" : $"Проверок · {results.Count}") +
-                $"   /   {DateTime.Now:HH:mm:ss}   /   " + (network ? "github.com" : UiText.English ? "Local" : "Локально");
-            _healthReport = HealthCheck.Report(results);
-            HealthCopy.IsEnabled = true;
+                $"   /   {DateTime.Now:HH:mm:ss}   /   " + (network ? (UiText.English ? "Network" : "Сеть") : UiText.English ? "Local" : "Локально");
+            _healthReport = HealthCheck.Report(results,network);
+            HealthCopy.IsEnabled = HealthSave.IsEnabled = true;
         }
         catch (OperationCanceledException) when (task.IsCancellationRequested) { }
         catch (Exception)
@@ -68,6 +95,25 @@ public partial class MainWindow
                 _healthTask = null;
                 HealthRefresh.IsEnabled = HealthNetwork.IsEnabled = true;
             }
+        }
+    }
+
+    private void HealthSave_Click(object sender, RoutedEventArgs e)
+    {
+        var report=_healthReport;
+        var dialog=new Microsoft.Win32.SaveFileDialog {
+            FileName=$"ZapretUI-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
+            DefaultExt=".txt", Filter="Text (*.txt)|*.txt", OverwritePrompt=true
+        };
+        try
+        {
+            if(dialog.ShowDialog(this)!=true) return;
+            System.IO.File.WriteAllText(dialog.FileName,report,System.Text.Encoding.UTF8);
+            HealthSummary.Text=UiText.English ? "Report saved" : "Отчёт сохранён";
+        }
+        catch(Exception)
+        {
+            HealthSummary.Text=UiText.English ? "Could not save. Choose another folder." : "Не удалось сохранить. Выберите другую папку.";
         }
     }
 

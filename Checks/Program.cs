@@ -26,18 +26,50 @@ void Reject(Action action,string test)
 
 {
     var token = CancellationToken.None;
-    Task<IPAddress[]> ResolveOk(CancellationToken _) => Task.FromResult(new[]{IPAddress.Loopback});
-    var ok = await HealthCheck.RunNetwork(ResolveOk, (_,_)=>Task.CompletedTask, token);
-    Check(ok.Length==2 && ok.All(row=>row.Level==HealthLevel.Ok),"diagnostic network complete");
+    Task<IPAddress[]> ResolveOk(CancellationToken _) => Task.FromResult(new[]{IPAddress.Parse("192.0.2.1")});
+    Task<System.Security.Authentication.SslProtocols> Handshake(CancellationToken _) => Task.FromResult(System.Security.Authentication.SslProtocols.Tls13);
+    var ok=await HealthCheck.Measure("github.com",null,ResolveOk,(_,_)=>Task.CompletedTask,Handshake,token);
+    Check(ok.Level==HealthLevel.Ok && ok.Detail.Contains("TLS 1.3") && ok.Detail.Contains("TCP"),"all network stages");
+    var denied=await HealthCheck.CheckAi(AiServices.Sites[0],(_,_)=>Task.FromResult(403),token);
+    Check(denied.Warning && denied.Detail.Contains("403"),"AI denied");
+    var bad=await HealthCheck.CheckAi(AiServices.Sites[1],(_,_)=>throw new HttpRequestException("private"),token);
+    Check(bad.Warning && !bad.Detail.Contains("private"),"AI exception sanitised");
     bool called=false;
-    var failedDns = await HealthCheck.RunNetwork(_=>Task.FromResult(Array.Empty<IPAddress>()), (_,_)=>{called=true;return Task.CompletedTask;},token);
-    Check(!called && failedDns[0].Warning && failedDns[1].Neutral,"skip TLS without DNS");
-    var failedTls=await HealthCheck.RunNetwork(ResolveOk, (_,_)=>throw new IOException("private-host.example"), token);
-    Check(!failedTls[0].Warning && failedTls[1].Warning && !HealthCheck.Report(failedTls).Contains("private-host"),"TLS error sanitised");
-    var timedOut=await HealthCheck.RunNetwork(ResolveOk,(_,_)=>throw new OperationCanceledException(),token);
-    Check(timedOut[1].Warning,"timeout visible");
-    try {await HealthCheck.RunNetwork(ResolveOk,(_,_)=>Task.CompletedTask,new CancellationToken(true)); Check(false,"cancel");}
+    var blocked=await HealthCheck.Measure("x.com",null,_=>Task.FromResult(new[]{IPAddress.Loopback}),(_,_)=>{called=true;return Task.CompletedTask;},Handshake,token);
+    Check(blocked.Warning && !called,"skip loopback target");
+    var dns=await HealthCheck.Measure("github.com",null,_=>Task.FromResult(Array.Empty<IPAddress>()),(_,_)=>{called=true;return Task.CompletedTask;},Handshake,token);
+    Check(!called && dns.Warning && dns.Detail.Contains("HostNotFound"),"no TCP without DNS");
+    var misroute=await HealthCheck.Measure("chatgpt.com","127.74.26.1",ResolveOk,(_,_)=>{called=true;return Task.CompletedTask;},Handshake,token);
+    Check(!called && misroute.Warning,"prevent direct connection on lost route");
+    var tcp=await HealthCheck.Measure("github.com",null,ResolveOk,(_,_)=>throw new SocketException((int)SocketError.ConnectionRefused),Handshake,token);
+    Check(tcp.Warning && tcp.Detail.Contains("TCP ConnectionRefused"),"TCP refused");
+    var tls=await HealthCheck.Measure("github.com",null,ResolveOk,(_,_)=>Task.CompletedTask,_=>throw new IOException("private-host.example"),token);
+    Check(tls.Warning && tls.Detail.Contains("TLS IO") && !HealthCheck.Report([tls],true).Contains("private-host"),"TLS privacy");
+    var timed=await HealthCheck.Measure("github.com",null,ResolveOk,(_,_)=>throw new OperationCanceledException(),Handshake,token);
+    Check(timed.Warning && timed.Detail.Contains("TCP TIMEOUT"),"timeout visible");
+    try {await HealthCheck.Measure("github.com",null,ResolveOk,(_,_)=>Task.CompletedTask,Handshake,new CancellationToken(true));Check(false,"cancel");}
     catch(OperationCanceledException){Check(true,"network cancelled");}
+    var history=new SupportEvents();
+    history.Observe("Bad Gateway user@example.org");
+    for(int i=0;i<35;i++) history.Observe("TIMEOUT https://secret/ 198.51.100.12");
+    history.Observe("[TG-WS] Разрыв сессии: C:/Users/jane");
+    string report=HealthCheck.Report([history.Snapshot(),tcp],true);
+    Check(report.Contains("TIMEOUT ×29") && report.Contains("TG_DISCONNECT") && !report.Contains("GATEWAY"),"event limit");
+    Check(!report.Contains("secret") && !report.Contains("198.51") && !report.Contains("jane"),"event privacy");
+    Check(report.IndexOf("TCP ConnectionRefused")<report.IndexOf("TIMEOUT"),"warnings first");
+    history.Clear();
+    Check(!history.Snapshot().Detail.Contains("TIMEOUT"),"clear support events");
+    Check(HealthCheck.Code("V3")=="V3" && HealthCheck.Code("V3 secret")=="—","profile whitelist");
+    var lists=Directory.CreateTempSubdirectory();
+    try {
+        string a=Path.Combine(lists.FullName,"a"), b=Path.Combine(lists.FullName,"b");
+        File.WriteAllText(a,"private.example # comment");
+        File.WriteAllText(b,"PRIVATE.example.");
+        var overlap=HealthCheck.DomainLists(a,b);
+        Check(overlap.Warning && !overlap.Detail.Contains("private"),"overlap without names");
+        File.WriteAllText(b,"other.example");
+        Check(!HealthCheck.DomainLists(a,b).Warning,"lists independent");
+    } finally { lists.Delete(true); }
 }
 // Diagnostics use synthetic state. A report must never contain arbitrary proxy URLs or paths.
 {
@@ -452,17 +484,57 @@ try
     {
         File.WriteAllText(file,text);
         var original=File.ReadAllBytes(file);
-        Check(AiDesktop.Apply(true,file),"add desktop hosts");
+        Check(AiDesktop.Apply(["chatgpt.com"],file),"add desktop hosts");
         var active=File.ReadAllBytes(file);
-        AiDesktop.Apply(true,file);
+        AiDesktop.Apply(["chatgpt.com"],file);
         Check(active.SequenceEqual(File.ReadAllBytes(file)),"desktop hosts idempotent");
-        AiDesktop.Apply(false,file);
+        AiDesktop.Clear(file);
         Check(File.ReadAllBytes(file).SequenceEqual(original),"desktop hosts roundtrip");
     }
     File.WriteAllText(file,"# ZapretUI OpenAI desktop v1 BEGIN\nother");
-    Reject(()=>AiDesktop.Apply(false,file),"broken marker");
+    Reject(()=>AiDesktop.Clear(file),"broken marker");
     File.WriteAllText(file,"192.0.2.1 chatgpt.com");
-    Reject(()=>AiDesktop.Apply(true,file),"existing host");
+    Reject(()=>AiDesktop.Apply(["chatgpt.com"],file),"existing host");
+    {
+        var gem = AiServices.Sites.Single(s=>s.Name=="Gemini");
+        Check(gem.Label=="Gemini + Antigravity","Gemini selection key retained");
+        var ai = AiServices.DomainsFor([gem]);
+        var both = AiServices.DomainsFor([gem,AiServices.Sites.Single(s=>s.Name=="ChatGPT + Codex")]);
+        var other = AiServices.DomainsFor(AiServices.Sites.Where(s=>s.Name is "Claude" or "AI Studio").ToArray());
+        Check(AiDesktop.HasAntigravityProxy(ai,"http://127.0.0.1:53129",null),"user AG proxy");
+        Check(AiDesktop.HasAntigravityProxy(both,null,"proxy"),"machine AG proxy");
+        Check(!AiDesktop.HasAntigravityProxy(other,"proxy",null),"AG proxy unrelated");
+        Check(!AiDesktop.HasAntigravityProxy(ai," ",null),"no AG proxy");
+        Check(AiDesktop.Selected(ai) && !AiDesktop.HasOpenAI(ai),"Google independent desktop");
+        Check(!AiDesktop.Selected(other) && !AiDesktop.Listeners(other).Any(),"unrelated services");
+        Check(AiDesktop.For(ai).Count()==3 && AiDesktop.For(both).Count()==18,"combined desktop listeners");
+        Check(!ai.Any(d=>d is "google.com" or "googleapis.com" or "oauth2.googleapis.com" or "accounts.google.com" or "businessaicode.googleapis.com"),"no shared sign-in route");
+        var script=AiRouting.Script(ai,10809);
+        var config=AiServices.Config(AiServices.Parse("trojan://test@vpn.example.invalid:443"),ai,12344,12345);
+        using var json = JsonDocument.Parse(config);
+        var inbound=json.RootElement.GetProperty("inbounds").EnumerateArray().Where(x=>x.GetProperty("protocol").GetString()=="dokodemo-door").ToArray();
+        Check(inbound.Length==3,"Google Xray count");
+        foreach(var t in AiDesktop.Antigravity)
+        {
+            Check(script.Contains(t.Name) && config.Contains("domain:"+t.Name),"Google PAC and VPN "+t.Name);
+            Check(inbound.Any(x=>x.GetProperty("listen").GetString()==t.Address && x.GetProperty("settings").GetProperty("address").GetString()==t.Name),"TCP listener "+t.Name);
+            var access="local accepted tcp:example [app-"+t.Name+" -> vpn]";
+            Check(AiTunnel.ObservedRoute(access,ai)=="TCP · "+t.Name && AiTunnel.ObservedRoute(access,other)==null,"route label");
+        }
+        var old=Encoding.UTF8.GetBytes("# Тест\r\n192.0.2.2 example.org\n");
+        File.WriteAllBytes(file,old);
+        Check(AiDesktop.Apply(ai,file) && !File.ReadAllText(file).Contains("chatgpt.com"),"Google only");
+        Check(!AiDesktop.Apply(ai,file),"Google idempotent");
+        Check(AiDesktop.Apply(both,file) && File.ReadAllText(file).Contains("chatgpt.com"),"add OpenAI");
+        Check(AiDesktop.Apply(["chatgpt.com"],file) && !File.ReadAllText(file).Contains("aicode.googleapis.com"),"drop Google");
+        AiDesktop.Apply(both,file);
+        Check(AiDesktop.Clear(file) && File.ReadAllBytes(file).SequenceEqual(old),"joint cleanup");
+        File.WriteAllText(file,"192.0.2.2 AICODE.GOOGLEAPIS.COM.");
+        Reject(()=>AiDesktop.Apply(ai,file),"preserve Google host");
+        Check(File.ReadAllText(file)=="192.0.2.2 AICODE.GOOGLEAPIS.COM.","conflict atomicity");
+        File.WriteAllText(file,"# ZapretUI Antigravity desktop v1 BEGIN\nother");
+        Reject(()=>AiDesktop.Clear(file),"preserve incomplete block");
+    }
     string key="trojan://demo@one.invalid:443#First";
     string second="trojan://demo@two.invalid:443#Second";
     var url=AiSubscription.Address("https://example.invalid/list#note");

@@ -26,7 +26,7 @@ internal sealed class AiTunnel : IDisposable
         if (line == null) return null;
         if (line.Contains(" accepted ", StringComparison.Ordinal) && line.Contains(" [app-", StringComparison.Ordinal))
         {
-            var target = AiDesktop.Targets.FirstOrDefault(t => line.EndsWith($" [{t.Tag} -> vpn]", StringComparison.Ordinal));
+            var target = AiDesktop.For(domains).FirstOrDefault(t => line.EndsWith($" [{t.Tag} -> vpn]", StringComparison.Ordinal));
             return target == null ? null : "TCP · " + target.Name;
         }
         if (!line.EndsWith(" [local -> vpn]", StringComparison.Ordinal)) return null;
@@ -106,14 +106,14 @@ internal sealed class AiTunnel : IDisposable
         {
             try
             {
-                _desktop = AiDesktop.Apply(true);
-                if (!_desktop) throw new AiServices.ConfigError(UiText.Get("Не удалось активировать маршрут OpenAI."));
-                await AiDesktop.VerifyAsync(ct);
+                _desktop = AiDesktop.Apply(domains);
+                if (!_desktop) throw new AiServices.ConfigError(UiText.Get("Не удалось активировать маршрут приложения."));
+                await AiDesktop.VerifyAsync(domains,ct);
                 ct.ThrowIfCancellationRequested();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SocketException)
             {
-                throw new AiServices.ConfigError(UiText.Get("Не удалось применить маршрут OpenAI. Проверьте доступ к файлу hosts и DNS Windows."));
+                throw new AiServices.ConfigError(UiText.Get("Не удалось применить маршрут приложения. Проверьте доступ к файлу hosts и DNS Windows."));
             }
         }
         _process!.Exited += (_,_) => { if (!_disposing) Exited?.Invoke(); };
@@ -136,7 +136,7 @@ internal sealed class AiTunnel : IDisposable
         _disposing = true;
         try
         {
-            if (_desktop) AiDesktop.Apply(false);
+            if (_desktop) AiDesktop.Clear();
         }
         finally
         {

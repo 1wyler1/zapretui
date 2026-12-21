@@ -18,7 +18,7 @@ internal sealed record HealthItem(string Name, string Detail, HealthLevel Level)
     public bool Neutral => Level == HealthLevel.Info;
 }
 
-internal static class HealthCheck
+internal static partial class HealthCheck
 {
     internal static readonly string[] Required = ["bin/winws2.exe","bin/WinDivert.dll","bin/WinDivert64.sys",
         "bin/cygwin1.dll","lua/zapret-lib.lua","lua/zapret-antidpi.lua","lists/list-google.txt",
@@ -90,59 +90,16 @@ internal static class HealthCheck
         return rows;
     }
 
-    private const string Target = "github.com";
-    internal static Task<HealthItem[]> Network(CancellationToken ct) =>
-        RunNetwork(token => Dns.GetHostAddressesAsync(Target,token), Connect, ct);
-
-    private static async Task Connect(IPAddress[] addresses, CancellationToken ct)
-    {
-        using var socket=new TcpClient(Socket.OSSupportsIPv6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork);
-        if(Socket.OSSupportsIPv6) socket.Client.DualMode=true;
-
-        await socket.ConnectAsync(addresses,443,ct);
-        using var tls=new SslStream(socket.GetStream());
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions{TargetHost=Target},ct);
-    }
-
-    internal static async Task<HealthItem[]> RunNetwork(
-        Func<CancellationToken,Task<IPAddress[]>> resolve,
-        Func<IPAddress[],CancellationToken,Task> connect, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(8));
-        var watch=Stopwatch.StartNew();
-        HealthItem dns;
-        IPAddress[] addresses;
-        try
-        {
-            addresses=await resolve(limit.Token);
-            if(addresses.Length==0) throw new SocketException();
-            dns=new("DNS",L($"Адрес github.com получен за {watch.ElapsedMilliseconds} мс.",$"Resolved github.com in {watch.ElapsedMilliseconds} ms."),Ok);
-        }
-        catch(Exception) when(!ct.IsCancellationRequested)
-        {
-            return [new("DNS",L("Не удалось найти github.com. Проверьте DNS.","Cannot resolve github.com. Check DNS."),Warn),
-                new("TLS",L("Пропущено из-за ошибки DNS.","Skipped because DNS failed."),Info)];
-        }
-        try
-        {
-            watch.Restart();
-            await connect(addresses,limit.Token);
-            return [dns,new("TCP + TLS",L($"Соединение с github.com за {watch.ElapsedMilliseconds} мс.",$"Connected to github.com in {watch.ElapsedMilliseconds} ms."),Ok)];
-        }
-        catch(Exception) when(!ct.IsCancellationRequested)
-        {
-            return [dns,new("TCP + TLS",L("Нет прямого подключения к github.com. Проверьте сеть и прокси.",
-                "Direct connection to github.com failed. Check your network and proxy."),Warn)];
-        }
-    }
-
     // Only fixed check labels, built-in file names and timings. No raw logs or exceptions.
-    internal static string Report(IEnumerable<HealthItem> rows)
+    internal static string Report(IEnumerable<HealthItem> rows,bool network=false)
     {
         var output=new StringBuilder("ZapretUI ").AppendLine(GitHubUpdates.Current.ToString(3));
-        foreach(var row in rows) output.Append('[').Append(row.Level).Append("] ").Append(row.Name).Append(" — ").AppendLine(row.Detail);
+        output.AppendLine(DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"));
+        var items=rows.OrderByDescending(row=>row.Warning).ToArray();
+        output.AppendLine($"Mode={(network?"LOCAL+NETWORK":"LOCAL")} · Checks={items.Length} · Warnings={items.Count(x=>x.Warning)}");
+        if(!network) output.AppendLine(L("Сетевые запросы не выполнялись.","Network checks were not run."));
+        else output.AppendLine(L("TLS не проверяет воспроизведение, звонки или вход в аккаунт.","TLS checks do not test playback, calls or sign-in."));
+        foreach(var row in items) output.Append('[').Append(row.Level).Append("] ").Append(row.Name).Append(" — ").AppendLine(row.Detail);
         return output.ToString();
     }
 }

@@ -88,7 +88,7 @@ public partial class MainWindow : Window
         for (int i = 0; i < AiServices.Sites.Length; i++)
         {
             var site = AiServices.Sites[i];
-            var tile = new CheckBox { Content = site.Name, Tag = site, IsChecked = _settings.AiSelectedSites?.Contains(site.Name) ?? (i == 0),
+            var tile = new CheckBox { Content = site.Label, Tag = site, IsChecked = _settings.AiSelectedSites?.Contains(site.Name) ?? (i == 0),
                 DataContext = new System.Windows.Media.Imaging.BitmapImage(new Uri(
                     $"pack://application:,,,/Assets/ai/{art[i]}.png")),
                 ToolTip = string.Join("\n", site.Domains) };
@@ -133,7 +133,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                try { AiDesktop.Apply(false); }
+                try { AiDesktop.Clear(); }
                 finally { RecoverAiRoute(); }
             }
             catch (AiServices.ConfigError ex) { AiMessage(ex.Message, true); }
@@ -686,7 +686,11 @@ public partial class MainWindow : Window
 
     private void ClearLogButton_Click(object sender, RoutedEventArgs e)
     {
-        lock (_logLock) _pendingLog.Clear();
+        lock (_logLock)
+        {
+            _pendingLog.Clear();
+            _supportEvents.Clear();
+        }
         LogBox.Clear();
         _logLength = 0;
         LastLogTicker.Text = UiText.Get("[ЖУРНАЛ] Очищен");
@@ -1060,6 +1064,7 @@ public partial class MainWindow : Window
         lock (_logLock)
         {
             if (text.Length > 8192) text = text[..8192] + "…";
+            _supportEvents.Observe(text);
             _lastLine = text;
             _pendingLog.AppendLine(text);
             if (_pendingLog.Length > LogLimit)
@@ -1587,7 +1592,7 @@ public partial class MainWindow : Window
             UpdateAi();
             AiMessage(UiText.Get("Запускаю локальный VPN…"));
             if (_routing == null) RecoverAiRoute();
-            AiDesktop.Apply(false);
+            AiDesktop.Clear();
             tunnel.RouteSeen += domain => Dispatcher.InvokeAsync(() =>
             {
                 if (_tunnel != tunnel) return;
@@ -1603,10 +1608,12 @@ public partial class MainWindow : Window
             await tunnel.StartAsync(_profile!, domains, () => EnableVpnRoutes(domains), cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if (sites.Contains(AiServices.Sites[0]))
-                AppendLog(UiText.Get("[AI / Gemini] WAA и Signaler включены."));
-            if (AiDesktop.Selected(domains))
+                AppendLog(UiText.Get("[AI / Gemini + Antigravity] Включены API Antigravity, WAA и Signaler. Перезапустите Antigravity."));
+            if (AiDesktop.HasOpenAI(domains))
                 AppendLog(UiText.Get("[AI / OpenAI] Маршрут приложений включён. HTTPS и WebSocket · TCP 443."));
-            AiMessage(UiText.Get("Включено для ") + string.Join(", ", sites.Select(s => s.Name)) +
+            if (AiDesktop.HasAntigravityProxy(domains))
+                AiMessage((UiText.English ? "VPN connected. " : "VPN подключён. ") + AntigravityProxyWarning, true);
+            else AiMessage(UiText.Get("Включено для ") + string.Join(", ", sites.Select(s => s.Label)) +
                 UiText.Get(". Маршрут действует для новых соединений."));
         }
         catch (Exception ex)
@@ -1619,6 +1626,10 @@ public partial class MainWindow : Window
         finally { if (_aiTask == cancel) { _aiTask = null; UpdateAi(); } }
     }
 
+    private static string AntigravityProxyWarning => UiText.English
+        ? "AG_LS_PROXY may override Antigravity routing. Check AI Unlocker and restart Antigravity."
+        : "AG_LS_PROXY может менять маршрут Antigravity. Проверьте настройки AI Unlocker и перезапустите Antigravity.";
+
     private async void TestAi_Click(object sender, RoutedEventArgs e)
     {
         if (_tunnel is not { Running:true } tunnel || _aiTask != null) return;
@@ -1626,17 +1637,31 @@ public partial class MainWindow : Window
         _aiTask = cancel;
         UpdateAi();
         AiMessage(UiText.Get("Проверяю HTTPS через ваш сервер без входа в аккаунт…"));
-        async Task<string> Test(AiServices.Site site)
+        async Task<(string Message, bool Warning)> Test(string name, string domain)
         {
-            try { return $"{site.Name} HTTP {await tunnel.TestAsync(site.Domains[0], cancel.Token)}"; }
-            catch (OperationCanceledException) { return UiText.Format($"{site.Name} тайм-аут"); }
-            catch (Exception) { return UiText.Format($"{site.Name} нет ответа"); }
+            try
+            {
+                int status = await tunnel.TestAsync(domain, cancel.Token);
+                // A protected API can reject an anonymous request at its root.
+                if (name == "Antigravity" && status is 401 or 404)
+                    return (UiText.English ? $"Antigravity API responded ({status})" : $"API Antigravity ответил ({status})", false);
+                return ($"{name} HTTP {status}", status != 200);
+            }
+            catch (OperationCanceledException) { return (UiText.Format($"{name} тайм-аут"), true); }
+            catch (Exception) { return (UiText.Format($"{name} нет ответа"), true); }
         }
         try
         {
-            var results = await Task.WhenAll(Selection().Select(Test));
-            if (_aiTask == cancel) AiMessage(string.Join(" · ", results) + UiText.Get(". Доступ к чату не проверен."),
-                results.Any(x => !x.EndsWith("HTTP 200", StringComparison.Ordinal)));
+            var selected = Selection();
+            var probes = selected.Select(s => Test(s.Name, s.Domains[0])).ToList();
+            var domains = AiServices.DomainsFor(selected);
+            if (AiDesktop.HasAntigravityProxy(domains))
+                probes.Add(Task.FromResult((AntigravityProxyWarning, true)));
+            else if (AiDesktop.HasAntigravity(domains))
+                probes.Add(Test("Antigravity", "daily-cloudcode-pa.googleapis.com"));
+            var results = await Task.WhenAll(probes);
+            if (_aiTask == cancel) AiMessage(string.Join(" · ", results.Select(x => x.Message)) + UiText.Get(". Доступ к чату не проверен."),
+                results.Any(x => x.Warning));
         }
         finally { if (_aiTask == cancel) { _aiTask = null; UpdateAi(); } }
     }
