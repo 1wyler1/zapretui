@@ -1,7 +1,7 @@
-![ZapretUI — подбор стратегий для вашей сети](zui-cover.svg)
+![ZapretUI — подбор стратегий для вашей сети](assets/readme/zui-cover.svg)
 
 <p align="center">
-  <a href="https://github.com/1wyler1/zapretui/releases/latest/download/ZapretUI-Setup.exe"><img src="zui-download.svg" width="320" alt="Скачать ZapretUI для Windows x64"></a>
+  <a href="https://github.com/1wyler1/zapretui/releases/latest/download/ZapretUI-Setup.exe"><img src="assets/readme/zui-download.svg" width="320" alt="Скачать ZapretUI для Windows x64"></a>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 3. Подождите, пока завершится проверка. В это время приложение переключает стратегии, поэтому связь может ненадолго пропадать.
 4. Когда на главной появится **«Подключено»**, обновите страницу сайта. Запустите ролик или откройте канал с картинками в Discord.
 
-![Как открыть раздел стратегий и запустить подбор Adaptive](zui-demo.gif)
+![Как открыть раздел стратегий и запустить подбор Adaptive](assets/readme/zui-demo.gif)
 
 Если всё работает, на этом настройка закончена. При следующем запуске можно подключить сохранённый профиль с главной. После смены провайдера или перехода с домашнего Wi-Fi на мобильный интернет стоит повторить подбор.
 
