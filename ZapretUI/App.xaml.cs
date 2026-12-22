@@ -11,6 +11,8 @@ public partial class App : Application
 
     private EventWaitHandle? _activate;
     private RegisteredWaitHandle? _listener;
+    private EventWaitHandle? _exit;
+    private RegisteredWaitHandle? _exitListener;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -70,11 +72,17 @@ public partial class App : Application
         _listener = ThreadPool.RegisterWaitForSingleObject(_activate, (_, _) =>
             Dispatcher.InvokeAsync(() => { if (MainWindow == window) window.RestoreFromTray(); }),
             null, Timeout.Infinite, false);
+        _exit = new EventWaitHandle(false,EventResetMode.AutoReset,Services.BrokerProtocol.ExitEvent(Environment.ProcessId));
+        _exitListener = ThreadPool.RegisterWaitForSingleObject(_exit, (_, _) =>
+            Dispatcher.InvokeAsync(() => { if (MainWindow == window) window.RequestExit(); }),
+            null, Timeout.Infinite, false);
         window.StartDesktop(background);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _exitListener?.Unregister(null);
+        _exit?.Dispose();
         _listener?.Unregister(null);
         _activate?.Dispose();
         base.OnExit(e);

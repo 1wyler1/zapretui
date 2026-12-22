@@ -39,6 +39,8 @@ void Reject(Action action,string test)
     Check(blocked.Warning && !called,"skip loopback target");
     var dns=await HealthCheck.Measure("github.com",null,_=>Task.FromResult(Array.Empty<IPAddress>()),(_,_)=>{called=true;return Task.CompletedTask;},Handshake,token);
     Check(!called && dns.Warning && dns.Detail.Contains("HostNotFound"),"no TCP without DNS");
+    var ytDns=await HealthCheck.Measure("www.youtube.com",null,_=>Task.FromResult(Array.Empty<IPAddress>()),(_,_)=>{called=true;return Task.CompletedTask;},Handshake,token);
+    Check(!called && ytDns.Warning && ytDns.Detail.Contains("1.1.1.1"),"YouTube DNS spoofing hint");
     var misroute=await HealthCheck.Measure("chatgpt.com","127.74.26.1",ResolveOk,(_,_)=>{called=true;return Task.CompletedTask;},Handshake,token);
     Check(!called && misroute.Warning,"prevent direct connection on lost route");
     var tcp=await HealthCheck.Measure("github.com",null,ResolveOk,(_,_)=>throw new SocketException((int)SocketError.ConnectionRefused),Handshake,token);
@@ -280,6 +282,41 @@ Check(StrategyTester.IsSyntheticAddress(IPAddress.Parse("198.18.0.0")) &&
       StrategyTester.IsSyntheticAddress(IPAddress.Parse("198.19.255.255").MapToIPv6()) &&
       !StrategyTester.IsSyntheticAddress(IPAddress.Parse("198.20.0.1")) &&
       !StrategyTester.IsSyntheticAddress(IPAddress.IPv6Loopback), "check DNS diagnostic range");
+{
+    Check(ProbeDns.ValidHost("www.youtube.com") && !ProbeDns.ValidHost("bad host") && !ProbeDns.ValidHost("..a"), "DNS host validation");
+    Check(ProbeDns.AllSinkhole([IPAddress.Any]) && !ProbeDns.AllSinkhole([IPAddress.Parse("142.251.152.4")]), "sinkhole check");
+    var q = ProbeDns.BuildDnsQuery("www.youtube.com", 0xBEEF);
+    Check(q.Length > 20 && q[0] == 0xBE && q[1] == 0xEF, "DNS query header");
+    // Synthesize valid response with 1 private IP (must be dropped) + 1 public IP (must be kept).
+    using var resp = new MemoryStream();
+    resp.Write([0xBE, 0xEF, 0x81, 0x80, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00]);
+    resp.Write(q, 12, q.Length - 12);
+    resp.Write([0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04, 127, 0, 0, 1]);
+    resp.Write([0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04, 142, 251, 152, 4]);
+    var parsed = ProbeDns.ParseDnsARecords(resp.ToArray(), 0xBEEF);
+    Check(parsed.SequenceEqual([IPAddress.Parse("142.251.152.4")]), "DNS A parser filters private IPs");
+    Check(ProbeDns.ParseDnsARecords(resp.ToArray(), 0xCAFE).Length == 0, "DNS rejects mismatched txid");
+    var nx = resp.ToArray(); nx[3] = 0x83;
+    Check(ProbeDns.ParseDnsARecords(nx, 0xBEEF).Length == 0, "DNS rejects NXDOMAIN");
+    var doh = ProbeDns.ParseDohJson("""{"Status":0,"Answer":[{"type":5,"data":"alias.google.com."},{"type":1,"data":"127.0.0.1"},{"type":1,"data":"142.251.153.4"}]}""");
+    Check(doh.SequenceEqual([IPAddress.Parse("142.251.153.4")]), "DoH parser keeps only public A records");
+    Check(ProbeDns.ParseDohJson("""{"Status":3,"Answer":[{"type":1,"data":"142.251.153.4"}]}""").Length == 0, "DoH rejects NXDOMAIN");
+    ProbeDns.ClearCache();
+    int fbCalls = 0;
+    var resolved1 = await ProbeDns.ResolveWithStatusAsync("www.youtube.com", CancellationToken.None,
+        (_, _) => throw new SocketException((int)SocketError.HostNotFound),
+        (_, _) => { fbCalls++; return Task.FromResult(new[] { IPAddress.Parse("142.251.154.4") }); });
+    var resolved2 = await ProbeDns.ResolveWithStatusAsync("www.youtube.com", CancellationToken.None,
+        (_, _) => throw new SocketException((int)SocketError.HostNotFound),
+        (_, _) => { fbCalls++; return Task.FromResult(new[] { IPAddress.Parse("142.251.155.4") }); });
+    Check(resolved1.UsedFallback && resolved2.UsedFallback && fbCalls == 1 &&
+          resolved2.Addresses.SequenceEqual([IPAddress.Parse("142.251.154.4")]), "fallback DNS caches during benchmark");
+    ProbeDns.ClearCache();
+    var native = await ProbeDns.ResolveWithStatusAsync("www.youtube.com", CancellationToken.None,
+        (_, _) => Task.FromResult(new[] { IPAddress.Parse("142.251.150.4") }),
+        (_, _) => throw new Exception("must not call fallback"));
+    Check(!native.UsedFallback && native.Addresses.SequenceEqual([IPAddress.Parse("142.251.150.4")]), "native DNS preferred when healthy");
+}
 var shaky = RunCase(3,5,0,0,0);
 shaky.Probes[0]=shaky.Probes[0] with {Unstable=true};
 var plan = StrategyTester.PlanFor([basisTest, RunCase(1,60,0,0,0), RunCase(6,0,54,49,0),
@@ -337,7 +374,8 @@ HttpResponseMessage Html() => new(HttpStatusCode.OK) { Content = new StringConte
 HttpResponseMessage Gateway() => new(HttpStatusCode.OK) { Content = new StringContent("{\"url\":\"wss://gateway.discord.gg\"}",Encoding.UTF8,"application/json") };
 Check(!(await Simulate("YT-Img",Html(),Html())).Success,"block page instead of image");
 Check(!(await Simulate("Discord",Html(),Html())).Success,"block page instead of JSON");
-HttpResponseMessage Avatar() => new(HttpStatusCode.OK) { Content = new ByteArrayContent([137,80,78,71,13,10,26,10,0,0,0,13]) { Headers = { ContentType = new("image/png") } } };
+byte[] avatarPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+HttpResponseMessage Avatar() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(avatarPng) { Headers = { ContentType = new("image/png") } } };
 Check((await Simulate("DC-CDN",Avatar(),Avatar())).Success,"Discord PNG");
 Check(!(await Simulate("DC-CDN",Html(),Html())).Success,"reject CDN block page");
 using(var stableClient = new HttpClient(new SequenceHandler([Gateway(),Gateway(),Html()])))
@@ -376,8 +414,14 @@ var partial=await Simulate("Discord",Html(),Gateway());
 Check(partial is { Success:true,Unstable:true } && ServiceStatus.FromProbe(partial).Hint.Contains("1 из 2"),"one transient failure");
 Check(!(await Simulate("X",Html(),Html())).Success,"X block page");
 HttpResponseMessage Page(string html) => new(HttpStatusCode.OK) { Content = new StringContent(html,Encoding.UTF8,"text/html") };
-Check((await Simulate("X",Page("<script src='https://abs.twimg.com/a'>"),Page("abs.twimg.com/b"))).Success,"X marker");
-Check((await Simulate("YT",Page("<script>ytcfg.set("),Page("i.ytimg.com/img"))).Success,"YT markers");
+string WebPage(string marker, int size) => ("<!doctype html><html><script>"+marker+"</script>").PadRight(size-7)+"</html>";
+string youtube = WebPage("ytcfg.set({})",300000);
+string twitter = WebPage("https://abs.twimg.com/a",8192);
+Check(StrategyTester.TransferTargets.Single(t=>t.ShortName=="YT-Img").Url.EndsWith("/sddefault.jpg",StringComparison.Ordinal),"YT-Img crosses 16 KB cutoff");
+Check(StrategyTester.BodyLimit("YT","text/html")==262144 && StrategyTester.BodyLimit("X","text/html")==98304,"HTML limits cross 16 KB wire cutoff");
+Check((await Simulate("X",Page(twitter),Page(twitter))).Success,"X marker");
+Check(!(await Simulate("X",Page("abs.twimg.com/b"),Page("abs.twimg.com/b"))).Success,"short X marker");
+Check((await Simulate("YT",Page(youtube),Page(youtube))).Success,"YT normal response");
 Check(!(await Simulate("YT",Html(),Html())).Success,"YT block page");
 async Task TestPrefix(string body, bool valid, int expectedBytes)
 {
@@ -385,12 +429,109 @@ async Task TestPrefix(string body, bool valid, int expectedBytes)
     bool ok = await StrategyTester.ReadValidContentAsync(stream,"YT","text/html",default);
     Check(ok==valid && stream.Position==expectedBytes, $"HTML probe reads {expectedBytes} bytes, valid={valid}");
 }
-await TestPrefix("YTCFG"+new string('a',20000), true, 4096);
-await TestPrefix(new string('a',4094)+"ytcfg"+new string('b',9000), true, 8192);
-await TestPrefix(new string('a',16379)+"ytcfg", true, 16384);
-await TestPrefix(new string('a',16380)+"ytcfg", false, 16384);
+await TestPrefix(youtube,true,262144);
+await TestPrefix(WebPage("ytcfg.set({})",32768),true,32768);
+await TestPrefix(WebPage(new string(' ',18000)+"ytcfg.set({})",21000),true,21000);
+await TestPrefix(WebPage("Access denied",270000),false,262144);
+await TestPrefix(WebPage("ytimg.com/placeholder",262144),false,262144);
+await TestPrefix(youtube[..16384],false,16384);
+await TestPrefix("<html>ytcfg</html>",false,18);
 await TestPrefix("error",false,5);
 await TestPrefix("",false,0);
+foreach(int cutoff in new[]{0,16384,32768,49152,131072})
+{
+    using var stalled = new IncompleteBody(Encoding.UTF8.GetBytes(youtube[..cutoff]));
+    using var limit = new CancellationTokenSource(1500);
+    var reading=StrategyTester.ReadValidContentAsync(stalled,"YT","text/html",limit.Token);
+    Check(stalled.Waiting && !reading.IsCompleted,"must wait for more data at "+cutoff);
+    limit.Cancel();
+    try { await reading; Check(false,"stalled response cannot succeed"); }
+    catch(OperationCanceledException) { Check(true,"stall cancelled at "+cutoff); }
+}
+{
+    var hello = BrowserTlsProbe.BuildClientHello("www.youtube.com");
+    Check(hello.Length == BrowserTlsProbe.ClientHelloSize && hello[0] == 0x16 && hello[1] == 0x03 && hello[2] == 0x01 && hello[5] == 0x01,
+        "2-segment TLS 1.3 ClientHello framing");
+    Check(Encoding.ASCII.GetString(hello).Contains("www.youtube.com", StringComparison.Ordinal), "TLS ClientHello carries SNI");
+    var validSh = new byte[127];
+    validSh[0] = 0x16; validSh[1] = 0x03; validSh[2] = 0x03; validSh[3] = 0x00; validSh[4] = 122; validSh[5] = 0x02;
+    Check(BrowserTlsProbe.ParseServerReply(validSh).Ok, "accept valid ServerHello");
+    var tinySh = new byte[] { 0x16, 0x03, 0x03, 0x00, 10, 0x02, 0x00 };
+    Check(!BrowserTlsProbe.ParseServerReply(tinySh).Ok, "reject truncated ServerHello");
+    var alert = new byte[] { 0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 40 };
+    Check(BrowserTlsProbe.ParseServerReply(alert) is { Ok: false, Error: "TLS Alert 40" }, "parse TLS Alert code");
+    Check(BrowserTlsProbe.ParseServerReply([]) is { Ok: false, Error: "EOF" }, "parse TLS EOF");
+    Check(!BrowserTlsProbe.ParseServerReply("HTTP/1.1 400"u8).Ok, "reject non-TLS reply");
+
+    async Task<(ProbeResult Res, int ReceivedBytes)> LocalTlsCase(byte[] replyBytes)
+    {
+        using var srv = new TcpListener(IPAddress.Loopback, 0);
+        srv.Start();
+        int port = ((IPEndPoint)srv.LocalEndpoint).Port;
+        int got = 0;
+        var accept = Task.Run(async () =>
+        {
+            using var peer = await srv.AcceptTcpClientAsync();
+            var ns = peer.GetStream();
+            var buf = new byte[2048];
+            while (got < BrowserTlsProbe.ClientHelloSize)
+            {
+                int n = await ns.ReadAsync(buf.AsMemory(got));
+                if (n == 0) break;
+                got += n;
+            }
+            if (replyBytes.Length > 0) await ns.WriteAsync(replyBytes);
+        });
+        using var cts = new CancellationTokenSource(3000);
+        var res = await BrowserTlsProbe.ProbeEndpointAsync("YT", "www.youtube.com", [IPAddress.Loopback], port, cts.Token);
+        await accept.WaitAsync(cts.Token);
+        return (res, got);
+    }
+    var okTls = await LocalTlsCase(validSh);
+    Check(okTls.Res.Success && okTls.ReceivedBytes == BrowserTlsProbe.ClientHelloSize, "loopback 2-segment ClientHello succeeds");
+    var alertTls = await LocalTlsCase(alert);
+    Check(!alertTls.Res.Success && alertTls.Res.Error == "TLS Alert 40", "loopback TLS Alert fails probe");
+    var eofTls = await LocalTlsCase([]);
+    Check(!eofTls.Res.Success && eofTls.Res.Error == "EOF", "loopback EOF fails probe");
+
+    var httpOk = new ProbeResult("YT", true, 90) { ThreeSucceeded = true };
+    var tlsOk = new ProbeResult("YT", true, 40);
+    var tlsFail = new ProbeResult("YT", false, 0, "тайм-аут");
+    var tlsWarn = new ProbeResult("YT", true, 45, "тайм-аут", Unstable: true);
+    Check(StrategyTester.CombineWithTls(httpOk, ("TLS 1.3 (2-seg)", tlsOk)) == httpOk, "HTTP+TLS pass");
+    Check(StrategyTester.CombineWithTls(httpOk, ("TLS 1.3 (2-seg)", tlsOk), ("googlevideo.com TLS", tlsFail))
+        is { Success: false, Error: "googlevideo.com TLS: тайм-аут" }, "googlevideo TLS failure fails YT");
+    Check(StrategyTester.CombineWithTls(httpOk, ("TLS 1.3 (2-seg)", tlsWarn))
+        is { Success: true, Unstable: true, ThreeSucceeded: false }, "unstable TLS downgrades stability");
+    var httpFail = new ProbeResult("YT", false, 0, "HTTP 429");
+    Check(StrategyTester.CombineWithTls(httpFail, ("TLS 1.3 (2-seg)", tlsFail)) == httpFail, "preserve HTTP error");
+}
+async Task TestAsset(byte[] bytes,string target,string mime,bool expected)
+{
+    using var stream = new MemoryStream(bytes);
+    Check(await StrategyTester.ReadValidContentAsync(stream,target,mime,default)==expected,target+" "+mime+" "+bytes.Length);
+}
+byte[] previewJpeg = Convert.FromBase64String("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/AB//Z");
+byte[] previewWebP = Convert.FromBase64String("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/v02aAA=");
+await TestAsset(previewJpeg,"YT-Img","image/jpeg",true);
+await TestAsset(previewJpeg[..^1],"YT-Img","image/jpeg",false);
+await TestAsset(previewWebP,"YT-Img","image/webp",true);
+await TestAsset(previewWebP[..^1],"YT-Img","image/webp",false);
+await TestAsset(avatarPng[..12],"DC-CDN","image/png",false);
+await TestAsset(avatarPng[..^1],"DC-CDN","image/png",false);
+await TestAsset([..avatarPng,1],"DC-CDN","image/png",false);
+await TestAsset(avatarPng,"YT-Img","image/png",true);
+await TestAsset(avatarPng,"YT-Img","image/jpeg",false);
+await TestAsset([255,216,255],"YT-Img","image/jpeg",false);
+await TestAsset(new byte[65537],"DC-CDN","image/png",false);
+await TestAsset(Encoding.UTF8.GetBytes("{\"url\":\"wss://other.discord.gg\"}"),"Discord","application/json",false);
+await TestAsset(Encoding.UTF8.GetBytes("{\"url\":\"wss://gateway.discord.gg\"}".PadRight(4100)),"Discord","application/json",false);
+HttpResponseMessage ShortPng() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(avatarPng[..12]) { Headers = { ContentType = new("image/png") } } };
+var broken = RunCase(1,1,1,1,1);
+broken.Probes[0] = await Simulate("YT",Page(youtube[..16384]),Page(youtube[..16384]));
+broken.Probes.Add(await Simulate("DC-CDN",ShortPng(),ShortPng()));
+Check(broken.PassedCount==3 && !StrategyTester.PreservesCoverage(broken,five),"truncated data must not score 5/5");
+Check(StrategyTester.PlanFor([broken,five]) is {Youtube:"V1",Cdn:"V1"},"Adaptive ignores truncated responses");
 using (var stoppedStream = new MemoryStream(new byte[4096]))
 {
     try
@@ -464,61 +605,78 @@ foreach(string host in new[]{"127.0.0.1:443","notgooglevideo.com:443",cdn+":80",
 foreach (string ip in new[]{"127.0.0.1","169.254.169.254","10.0.0.1","192.168.1.1","::1","fc00::1","::ffff:127.0.0.1","fe80::1"})
     Check(!VideoRelay.PublicAddress(IPAddress.Parse(ip)), "private endpoint "+ip);
 var health=new VideoHealth();
-Check(health.Stall(cdn,1)==false&&health.Skip(cdn,2)&&!health.Skip(cdn,3),"skip immediate retry once");
-Check(health.Stall(cdn,5000)==true&&health.Skip(cdn,6000)&&!health.Skip("other",6001),"single host cooldown");
-Check(health.Stall("alternative",7000)==null&&health.Stall(cdn,8500)==null,"never interrupt fallback");
-Check(!health.Skip(cdn,50001),"automatic expiry");
-health.Stall(cdn,51000);health.Success(cdn,51010,51020);Check(health.Stall(cdn,51500)==false,"reset after recovery");
+Check(health.Stall(cdn,1000,100)==false && health.Skip(cdn,1010) && health.Skip(cdn,2000),"skip immediate retries across 204 and playback");
+Check(!health.Skip("other",2000),"skip only stalled host");
+Check(health.Stall("fallback",2400,1050)==null,"never interrupt immediate fallback");
+health.Success("fallback",1050,2100);
+Check(health.Stall("rr1---sn-c356.googlevideo.com",3500,2500)==false,"next video on another stalling node is not locked out");
+Check(health.Stall(cdn,6000,5000)==true && health.Skip(cdn,17000) && !health.Skip(cdn,18500),"repeated stall escalates to 12s cooldown");
+Check(!health.Skip(cdn,20000),"automatic expiry");
+health.Success(cdn,20100,20200);
+Check(health.Stall(cdn,21000,20500)==false,"recovery resets repeat counter");
+var outage=new VideoHealth();
+for (int i=1; i<=4; i++) Check(outage.Stall($"rr{i}---sn-test.googlevideo.com",10000 + i*100,9000)==false,"track up to 4 active skips");
+Check(outage.Stall("rr5---sn-test.googlevideo.com",11000,9000)==null,"cap concurrent skips during full outage");
+outage.Reset();
+Check(!outage.Skip("rr1---sn-test.googlevideo.com",11500) && outage.Stall("rr5---sn-test.googlevideo.com",11500,11400)==false,"strategy switch resets video health");
+var idleWatch=new VideoStart();
+Check(!idleWatch.Expire() && !idleWatch.FailPending(),"idle TCP preconnect never arms");
+var stalledHs=new VideoStart();
+Check(stalledHs.Send(1800) && stalledHs.IsHandshakeArmed && stalledHs.Expire() && !stalledHs.Expire(),"TLS ClientHello stall detected");
+var resetHs=new VideoStart();
+Check(resetHs.Send(1800) && resetHs.Receive(7)==(false,false) && resetHs.FailPending() && !resetHs.FailPending(),"premature TLS alert/EOF during handshake detected");
+var certMismatch=new VideoStart();
+Check(certMismatch.Send(1800) && certMismatch.Receive(2800)==(true,false) && !certMismatch.FailPending() && certMismatch.FailPending(fatalTlsAlert:true),"fatal TLS alert after ServerHello detected");
+Check(VideoStart.IsFatalTlsAlert([0x15,0x03,0x03,0x00,0x02,0x02,0x28]) &&
+      !VideoStart.IsFatalTlsAlert([0x15,0x03,0x03,0x00,0x02,0x01,0x00]) &&
+      !VideoStart.IsFatalTlsAlert([0x16,0x03,0x03,0x00,0x7a,0x02,0x00]),"fatal TLS alert detector");
+Check(VideoStart.HandshakeBudget(10)==1500 && VideoStart.HandshakeBudget(200)==2400 && VideoStart.HandshakeBudget(900)==4000,"TLS handshake budget");
 var watch=new VideoStart();
-Check(!watch.Send(2000)&&!watch.Expire(),"preconnect safe");
-Check(!watch.Receive(4300)&&!watch.Send(80)&&watch.Send(1900)&&!watch.Send(1900),"arm only once");
-Check(watch.Receive(12000)&&!watch.Expire(),"protect established playback");
-var stuck=new VideoStart();stuck.Receive(3300);stuck.Send(3000);
-Check(stuck.Expire()&&!stuck.Expire(),"expire stalled startup once");
-Check(!stuck.Done && !stuck.Send(3000), "late fallback is monitored but not rearmed");
-Check(stuck.Receive(12500) && stuck.Done, "late stream clears startup deadline");
-Check(!stuck.Expire() && !stuck.Receive(50000), "stream completes once");
+Check(watch.Send(1800) && watch.IsHandshakeArmed && watch.Receive(203)==(true,false) && !watch.IsHandshakeArmed &&
+      !watch.Send(64) && !watch.Expire() && watch.Send(943) && !watch.Send(1956),"TLS 1.3 resumption disarms handshake, post-handshake preconnect safe, arms on request");
+Check(watch.Receive(682)==(true,false) && !watch.Expire(),"small 204 or 1KB SABR reply disarms cleanly");
+Check(watch.Send(1956) && watch.Receive(16000)==(true,true) && watch.Done && !watch.Expire() && !watch.FailPending(fatalTlsAlert:true),"media stream marks Done");
+Check(watch.Send(1960) && watch.Expire() && !watch.Expire(),"reused keep-alive socket catches later video stall");
+watch.ReleaseProtection();
+Check(watch.Send(1960) && watch.Receive(1087)==(true,false) && !watch.Expire(),"protected fallback resumes cleanly");
 bool raceSafe = true;
 for (int pass=0; pass<100; pass++)
 {
     var edge = new VideoStart();
+    edge.Send(1800);
     edge.Receive(3900);
     edge.Send(3100);
-    bool streaming = false;
-    Parallel.Invoke(() => edge.Expire(), () => streaming=edge.Receive(20000));
-    raceSafe &= streaming && edge.Done && !edge.Expire();
+    bool expired = false, disarmed = false, streamed = false;
+    Parallel.Invoke(() => expired = edge.Expire(), () => (disarmed, streamed) = edge.Receive(20000));
+    raceSafe &= streamed && edge.Done && (expired ^ disarmed);
 }
 Check(raceSafe, "race between timer and first chunk");
-Check(VideoStart.Budget(12,21)==1000 && VideoStart.Budget(15,570)==2980 && VideoStart.Budget(10,-1)==3000,"handshake-aware startup");
-var learned=new VideoHealth();
-learned.Stall("first",100);
-learned.Success("unrelated",50,200);
-Check(!learned.Skip("first",1250),"ignore pre-existing stream");
-learned.Success("second",1300,1450);
-Check(learned.Skip("first",1600)&&!learned.Skip("second",1600),"recent fallback");
-Check(!learned.Skip("first",1700),"bounded skips");
-learned.Success("second",1400,2250);
-Check(!learned.Skip("first",2400),"no extending cooldown");
-Check(learned.Stall("third",5300,4800)==null,"late retry timer stays protected");
-Check(learned.Stall("third",6300,5300)==false,"new slow server after successful fallback");
-Check(VideoStart.Budget(400,1100)==5000 && VideoStart.Budget(90,200)==1500,"slow links get more time");
-var backup=new VideoHealth();
-backup.Stall("a",900);
-Check(backup.Stall("b",2400,950)==null,"backup protected");
-Check(!backup.Skip("b",5800)&&backup.Stall("b",5800)==null,"never exclude the alternate");
-Check(backup.Stall("b",32000,30900)==false,"fallback protection expires");
+Check(VideoStart.Budget(12,21)==1100 && VideoStart.Budget(15,570)==3750 && VideoStart.Budget(10,-1)==3000,"handshake-aware startup");
+Check(VideoStart.Budget(400,1100)==4500 && VideoStart.Budget(90,200)==1900,"slow links get more time");
 Check(!AiRouting.Script(["chatgpt.com"],8080).Contains("googlevideo"),"no video when stopped");
 Check(AiRouting.Script(["chatgpt.com"],8080,9090).Contains("9090; DIRECT"),"video fallback");
 using(var relay = new VideoRelay(_=>{}))
-using(var local = new TcpClient())
 using(var limit = new CancellationTokenSource(3000))
 {
-    await local.ConnectAsync(IPAddress.Loopback,relay.Port,limit.Token);
-    var pipe = local.GetStream();
-    await pipe.WriteAsync("CONNECT example.org:443 HTTP/1.1\r\n\r\n"u8.ToArray(),limit.Token);
-    byte[] prefix = new byte[12];
-    await pipe.ReadExactlyAsync(prefix,limit.Token);
-    Check(Encoding.ASCII.GetString(prefix)=="HTTP/1.1 502","reject non video");
+    using (var local = new TcpClient())
+    {
+        await local.ConnectAsync(IPAddress.Loopback,relay.Port,limit.Token);
+        var pipe = local.GetStream();
+        await pipe.WriteAsync("CONNECT example.org:443 HTTP/1.1\r\n\r\n"u8.ToArray(),limit.Token);
+        byte[] prefix = new byte[12];
+        await pipe.ReadExactlyAsync(prefix,limit.Token);
+        Check(Encoding.ASCII.GetString(prefix)=="HTTP/1.1 502","reject non video");
+    }
+    relay.ResetSession();
+    using (var afterReset = new TcpClient())
+    {
+        await afterReset.ConnectAsync(IPAddress.Loopback,relay.Port,limit.Token);
+        var pipe = afterReset.GetStream();
+        await pipe.WriteAsync("CONNECT example.org:443 HTTP/1.1\r\n\r\n"u8.ToArray(),limit.Token);
+        byte[] prefix = new byte[12];
+        await pipe.ReadExactlyAsync(prefix,limit.Token);
+        Check(Encoding.ASCII.GetString(prefix)=="HTTP/1.1 502","relay accepts new connections after ResetSession");
+    }
 }
 using var socket=new ClientWebSocket();
 var result=await TelegramWsProxy.RaceAsync(3,(i,_)=>Task.FromResult<ClientWebSocket?>(i==1?socket:null),default);
@@ -680,6 +838,7 @@ finally
 }
 await SecurityChecks.Run(Check,Reject,args);
 LanguageChecks.Run(Check);
+await TransferChecks.Run(Check);
 RouteChecks.Run(Check);
 await UpdateChecks.Run(Check,args);
 Console.WriteLine($"PASS: {passed} checks");
@@ -710,4 +869,16 @@ internal sealed class TelegramTestClock : TimeProvider
     public long Seconds;
     public override long TimestampFrequency => 1;
     public override long GetTimestamp() => Seconds;
+}
+
+sealed class IncompleteBody(byte[] bytes) : MemoryStream(bytes)
+{
+    public bool Waiting { get; private set; }
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken token=default)
+    {
+        if (Position < Length) return await base.ReadAsync(buffer,token);
+        Waiting = true;
+        await Task.Delay(Timeout.Infinite,token);
+        return 0;
+    }
 }

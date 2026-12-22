@@ -151,7 +151,9 @@ internal sealed class AiTunnel : IDisposable
             try { if (Running) _process!.Kill(); }
             catch (Exception) { /* The job handle also terminates the child. */ }
             _job.Dispose();
-            _process?.Dispose();
+            try { _process?.WaitForExit(2000); }
+            catch (InvalidOperationException) { }
+            finally { _process?.Dispose(); }
         }
     }
 }

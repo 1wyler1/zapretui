@@ -142,7 +142,7 @@ public partial class MainWindow
     private async void InstallRelease_Click(object sender, RoutedEventArgs e)
     {
         if (_available is not { } r || _download!=null || _checking || _exiting) return;
-        if (!File.Exists(Path.Combine(AppContext.BaseDirectory,"unins000.exe")))
+        if (!Installation.IsInstalled())
         {
             ReleaseStatus.Text=UiText.Get("Обновление доступно только в установленной копии ZapretUI.");
             return;
@@ -203,7 +203,7 @@ public partial class MainWindow
             using var locked=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
             if (locked.Length!=r.Size || !Convert.ToHexString(SHA256.HashData(locked)).Equals(r.Sha256,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
-            var info=new ProcessStartInfo(path){UseShellExecute=true,Verb="runas",WorkingDirectory=Environment.SystemDirectory};
+            var info=new ProcessStartInfo(path){UseShellExecute=true,Verb="open",WorkingDirectory=Environment.SystemDirectory};
             foreach(var arg in new[]{"/SILENT","/NORESTART","/ZAPRETUPDATE=1","/DIR="+Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)})
                 info.ArgumentList.Add(arg);
             using var setup=Process.Start(info) ?? throw new IOException();

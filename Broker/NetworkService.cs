@@ -75,7 +75,7 @@ internal sealed class NetworkService : ServiceBase
     private async Task Run(NamedPipeServerStream first,string lists,CancellationToken ct)
     {
         using var pipe=first;
-        var home=AppContext.BaseDirectory;
+        var home=ClientPackage.Folder(AppContext.BaseDirectory);
         try
         {
             while(!ct.IsCancellationRequested)
@@ -190,7 +190,7 @@ internal sealed class NetworkService : ServiceBase
     private static void ApplyDesktop(BrokerRequest request,int session)
     {
         if(!request.OpenAI && !request.Gemini) throw new InvalidDataException();
-        var exe=Path.Combine(RunnerPaths.RuntimePath(AppContext.BaseDirectory),"ai","xray.exe");
+        var exe=Path.Combine(RunnerPaths.RuntimePath(ClientPackage.Folder(AppContext.BaseDirectory)),"ai","xray.exe");
         using var xray=Process.GetProcessById(request.Xray);
         if(xray.SessionId!=session || !IsImage(request.Xray,exe)) throw new UnauthorizedAccessException();
         var domains=new List<string>();

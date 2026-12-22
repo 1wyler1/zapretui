@@ -582,6 +582,8 @@ public partial class MainWindow : Window
         bool tgBypass = _tgProxy.IsRunning;
         if (!_runner.Start(selected, gameFilter, tgBypass))
             UpdatePowerVisuals(false);
+        else
+            _video?.ResetSession();
     }
 
     private void StrategyList_SelectionChanged(object sender, SelectionChangedEventArgs e)

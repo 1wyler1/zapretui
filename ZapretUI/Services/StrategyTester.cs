@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -37,12 +38,49 @@ public sealed class StrategyTester
     private static readonly ProbeTarget[] Targets =
     [
         new("YT", "https://www.youtube.com/"),
-        new("YT-Img", "https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg"),
+        new("YT-Img", "https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg"),
         new("Discord", "https://discord.com/api/v10/gateway"),
         new("DC-CDN", "https://cdn.discordapp.com/embed/avatars/0.png"),
         new("X", "https://x.com/")
     ];
+    private const string VideoCdnHost = "googlevideo.com";
 
+    internal static HttpClient CreateProbeClient(TimeSpan timeout)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            UseCookies = false,
+            MaxResponseDrainSize = 0,
+            AllowAutoRedirect = false,
+            PooledConnectionLifetime = TimeSpan.Zero,
+            ConnectTimeout = TimeSpan.FromSeconds(4),
+            MaxConnectionsPerServer = 2,
+            // Use the system address order, falling back to clean DNS if the ISP spoofs NXDOMAIN.
+            ConnectCallback = async (context, token) =>
+            {
+                var endpoint = context.DnsEndPoint;
+                var ips = await ProbeDns.ResolveAsync(endpoint.Host, token).ConfigureAwait(false);
+                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(ips, endpoint.Port, token).ConfigureAwait(false);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch { socket.Dispose(); throw; }
+            },
+            AutomaticDecompression = DecompressionMethods.All
+        };
+
+        var client = new HttpClient(handler)
+        {
+            Timeout = timeout
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+        return client;
+    }
+
+    internal static IReadOnlyList<ProbeTarget> TransferTargets { get; } = Array.AsReadOnly(Targets);
     public static int TargetCount => Targets.Length;
 
     internal static bool IsSyntheticAddress(IPAddress address) =>
@@ -51,10 +89,11 @@ public sealed class StrategyTester
     public async Task WarmUpDnsAsync(Action<string>? log, CancellationToken ct)
     {
         _log = log;
+        ProbeDns.ClearCache();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
         int syntheticHosts = 0;
-        var hosts = Targets.Select(t => new Uri(t.Url).Host).Distinct();
+        var hosts = Targets.Select(t => new Uri(t.Url).Host).Append(VideoCdnHost).Distinct();
 
         await Task.WhenAll(hosts.Select(WarmAsync));
         ct.ThrowIfCancellationRequested();
@@ -65,8 +104,10 @@ public sealed class StrategyTester
         {
             try
             {
-                var ips = await Dns.GetHostAddressesAsync(host, deadline.Token).ConfigureAwait(false);
+                var (ips, usedFallback) = await ProbeDns.ResolveWithStatusAsync(host, deadline.Token).ConfigureAwait(false);
                 if (ips.Length > 0 && ips.All(IsSyntheticAddress)) Interlocked.Increment(ref syntheticHosts);
+                if (usedFallback)
+                    log?.Invoke(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [DNS] Системный DNS не вернул адрес для {host} — для проверки использован резервный DNS."));
                 if (host == "i.ytimg.com")
                 {
                     string ipList = string.Join(", ", ips.Take(3).Select(x => x.ToString()));
@@ -79,7 +120,7 @@ public sealed class StrategyTester
             }
             catch
             {
-                if (host == "i.ytimg.com")
+                if (host is "i.ytimg.com" or "www.youtube.com" or VideoCdnHost)
                     log?.Invoke(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [DNS] Не удалось получить адрес для {host}"));
             }
         }
@@ -102,27 +143,8 @@ public sealed class StrategyTester
                 runner.LastError);
         }
 
-        using var handler = new SocketsHttpHandler
-        {
-            UseProxy = false,
-            UseCookies = false,
-            MaxResponseDrainSize = 0,
-            AllowAutoRedirect = false,
-            PooledConnectionLifetime = TimeSpan.Zero,
-            ConnectTimeout = TimeSpan.FromSeconds(4),
-            MaxConnectionsPerServer = 2,
-            // Use the system address order, including IPv6 where available.
-            AutomaticDecompression = DecompressionMethods.All
-        };
-
-        using var client = new HttpClient(handler)
-        {
-            Timeout = TimeSpan.FromSeconds(5)
-        };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-
-        var tasks = Targets.Select(target => strategy.ShortCode == "S1"
-            ? ConfirmStableAsync(client, target, ct) : ProbeTwiceAsync(client, target, ct)).ToArray();
+        using var client = CreateProbeClient(TimeSpan.FromSeconds(5));
+        var tasks = Targets.Select(target => ProbeWithBrowserTlsAsync(client, target, strategy.ShortCode == "S1", ct)).ToArray();
         var results = await Task.WhenAll(tasks);
         string diagnostic = "";
         if (strategy.ShortCode == "D1" && runner.IsRunning)
@@ -180,6 +202,47 @@ public sealed class StrategyTester
         using var client = new HttpClient(handler);
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
         return await ProbeTargetAsync(client, target, 2500, ct).ConfigureAwait(false);
+    }
+
+    internal static ProbeResult CombineWithTls(ProbeResult http, params (string Label, ProbeResult Tls)[] checks)
+    {
+        if (!http.Success) return http;
+        foreach (var (label, tls) in checks)
+        {
+            if (!tls.Success)
+                return http with
+                {
+                    Success = false, LatencyMs = 0, Unstable = false, TwoOfThree = false, ThreeSucceeded = false,
+                    Error = $"{label}: {tls.Error}"
+                };
+        }
+        foreach (var (label, tls) in checks)
+        {
+            if (tls.Unstable && !http.Unstable)
+                return http with { Unstable = true, ThreeSucceeded = false, Error = $"{label}: {tls.Error}" };
+        }
+        return http;
+    }
+
+    private static async Task<ProbeResult> ProbeWithBrowserTlsAsync(
+        HttpClient client, ProbeTarget target, bool confirm, CancellationToken ct)
+    {
+        string host = new Uri(target.Url).Host;
+        var httpTask = confirm ? ConfirmStableAsync(client, target, ct) : ProbeTwiceAsync(client, target, ct);
+        var hostTlsTask = BrowserTlsProbe.ProbeTwiceAsync(target.ShortName, host, ct);
+        if (target.ShortName == "YT")
+        {
+            var videoTlsTask = BrowserTlsProbe.ProbeTwiceAsync(target.ShortName, VideoCdnHost, ct);
+            await Task.WhenAll(httpTask, hostTlsTask, videoTlsTask).ConfigureAwait(false);
+            return CombineWithTls(
+                await httpTask.ConfigureAwait(false),
+                ("TLS 1.3 (2-seg)", await hostTlsTask.ConfigureAwait(false)),
+                ("googlevideo.com TLS", await videoTlsTask.ConfigureAwait(false)));
+        }
+        await Task.WhenAll(httpTask, hostTlsTask).ConfigureAwait(false);
+        return CombineWithTls(
+            await httpTask.ConfigureAwait(false),
+            ("TLS 1.3 (2-seg)", await hostTlsTask.ConfigureAwait(false)));
     }
 
     internal static Task<ProbeResult> ConfirmStableAsync(HttpClient client, ProbeTarget target, CancellationToken ct) =>
@@ -241,6 +304,7 @@ public sealed class StrategyTester
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeoutMs);
         var sw = Stopwatch.StartNew();
+        bool readingBody = false;
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, target.Url);
@@ -250,7 +314,7 @@ public sealed class StrategyTester
             if (!AcceptStatus(target.ShortName, resp.StatusCode))
                 return new(target.ShortName, false, 0, $"HTTP {(int)resp.StatusCode} ({resp.StatusCode})");
 
-            // Check a short prefix only. An HTML block page can also have HTTP status 200.
+            readingBody = true;
             string type = resp.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
             var stream = await resp.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
             if (!await ReadValidContentAsync(stream, target.ShortName, type, limit.Token).ConfigureAwait(false))
@@ -263,7 +327,9 @@ public sealed class StrategyTester
         }
         catch (OperationCanceledException)
         {
-            return new ProbeResult(target.ShortName, false, 0, UiText.Format($"тайм-аут через {sw.ElapsedMilliseconds} мс"));
+            return new ProbeResult(target.ShortName, false, 0, readingBody
+                ? UiText.Format($"HTTP 200, загрузка не завершилась за {sw.ElapsedMilliseconds} мс")
+                : UiText.Format($"тайм-аут через {sw.ElapsedMilliseconds} мс"));
         }
         catch (HttpRequestException ex)
         {
@@ -277,63 +343,112 @@ public sealed class StrategyTester
         }
     }
 
-    // Most HTML responses identify the service in the first block. Keep the full
-    // 16 KiB validation window for later markers, including those split across reads.
-    internal static async Task<bool> ReadValidContentAsync(System.IO.Stream stream, string target, string type, CancellationToken ct)
+    internal static int BodyLimit(string target, string type, bool deep = false)
     {
-        int size = target switch { "YT-Img" or "DC-CDN" => 12, "Discord" => 1024, _ => 16384 };
-        byte[] prefix = ArrayPool<byte>.Shared.Rent(size);
-        try
+        const int assetLimit = 64 * 1024;
+        return (target, type) switch
         {
-            int n = 0;
-            while (n < size)
-            {
-                int block = Math.Min(4096, size - n);
-                int read = await stream.ReadAtLeastAsync(prefix.AsMemory(n, block), block, false, ct).ConfigureAwait(false);
-                if (read == 0) break;
-                n += read;
-                if (ValidContent(target, type, prefix.AsSpan(0, n))) return true;
-                if (read < block) break;
-            }
-            return false;
-        }
-        finally { ArrayPool<byte>.Shared.Return(prefix); }
+            ("YT", "text/html") => 256 * 1024,
+            ("X", "text/html") => (deep ? 128 : 96) * 1024,
+            ("Discord", "application/json") => 4096 + 1,
+            ("DC-CDN", "image/png") => assetLimit + 1,
+            ("YT-Img", "image/jpeg" or "image/webp" or "image/png") => assetLimit + 1,
+            _ => 0
+        };
     }
 
-    private static bool ValidContent(string target, string type, ReadOnlySpan<byte> prefix)
+    // Sample web pages, but require EOF for the much smaller, fixed assets and Gateway JSON.
+    // ReadAtLeastAsync waits for either the whole sample or a clean EOF, not just a marker.
+    internal static async Task<bool> ReadValidContentAsync(System.IO.Stream stream, string target, string type, CancellationToken ct)
     {
-        if (target == "DC-CDN")
-            return type == "image/png" && prefix is [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, ..];
-        if (target == "YT-Img")
-            return type.StartsWith("image/", StringComparison.Ordinal) &&
-                (prefix is [0xff, 0xd8, 0xff, ..] || prefix is [0x89, 0x50, 0x4e, 0x47, ..] ||
-                 (prefix.Length >= 12 && prefix.StartsWith("RIFF"u8) && prefix[8..].StartsWith("WEBP"u8)));
+        ct.ThrowIfCancellationRequested();
+        int size = BodyLimit(target, type);
+        if (size == 0) return false;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+        try
+        {
+            int n = await stream.ReadAtLeastAsync(buffer.AsMemory(0, size), size, false, ct).ConfigureAwait(false);
+            if (n == size && target is not ("YT" or "X")) return false;
+            return ValidContent(target, type, buffer.AsSpan(0,n));
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    internal static bool ValidContent(string target, string type, ReadOnlySpan<byte> data)
+    {
+        if (type == "image/png") return CompletePng(data);
+        if (type == "image/jpeg")
+            return data.Length > 32 && data is [0xff, 0xd8, 0xff, .., 0xff, 0xd9]
+                && data.IndexOf((ReadOnlySpan<byte>)[0xff, 0xda]) >= 0;
+        if (type == "image/webp") return CompleteWebP(data);
         if (target == "Discord")
         {
-            if (type != "application/json") return false;
             try
             {
-                var json = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(prefix);
+                var json = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(data);
                 return json?.TryGetValue("url", out var url) == true &&
                     Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == "wss" &&
-                    (uri.Host == "gateway.discord.gg" || uri.Host.EndsWith(".discord.gg", StringComparison.Ordinal));
+                    uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Host == "gateway.discord.gg";
             }
             catch (System.Text.Json.JsonException) { return false; }
         }
-        if (type != "text/html") return false;
-        char[] chars = ArrayPool<char>.Shared.Rent(prefix.Length);
+
+        if (data.Length < (target == "YT" ? 16384 : 1024)) return false;
+        char[] chars = ArrayPool<char>.Shared.Rent(data.Length);
         try
         {
-            int length = System.Text.Encoding.UTF8.GetChars(prefix, chars);
+            int length = System.Text.Encoding.UTF8.GetChars(data, chars);
             bool Has(string marker) => MemoryExtensions.Contains(chars.AsSpan(0, length), marker.AsSpan(), StringComparison.OrdinalIgnoreCase);
+            if (!Has("<html") && !Has("<!doctype html")) return false;
             return target switch
             {
-                "YT" => Has("ytcfg") || Has("ytimg.com/") || Has("ytd-app"),
+                "YT" => (data.Length >= 32768 || Has("</html>")) &&
+                    (Has("ytcfg.") || Has("<ytd-app") || Has("ytInitialData") ||
+                     (Has("ytimg.com/") && Has("youtube.com/"))),
                 "X" => Has("twimg.com/") || Has("__INITIAL_STATE__") || Has("twitter-site-verification"),
                 _ => false
             };
         }
         finally { ArrayPool<char>.Shared.Return(chars); }
+    }
+
+    // Walk bounded chunks without decompressing untrusted image data.
+    private static bool CompleteWebP(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 30 || !data.StartsWith("RIFF"u8) || !data[8..].StartsWith("WEBP"u8) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(data[4..]) != data.Length - 8) return false;
+        data = data[12..];
+        bool pixels = false;
+        while (data.Length >= 8)
+        {
+            uint size = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+            int padding = (int)(size & 1);
+            if (size > data.Length - 8 - padding) return false;
+            if (data.StartsWith("VP8 "u8) && size >= 10 && data[11..14] is [0x9d,0x01,0x2a] ||
+                data.StartsWith("VP8L"u8) && size >= 5 && data[8] == 0x2f) pixels = true;
+            data = data[(8 + (int)size + padding)..];
+        }
+        return pixels && data.IsEmpty;
+    }
+
+    private static bool CompletePng(ReadOnlySpan<byte> data)
+    {
+        if (data is not [137,80,78,71,13,10,26,10, ..]) return false;
+        data = data[8..];
+        bool first = true, pixels = false;
+        while (data.Length >= 12)
+        {
+            uint size = BinaryPrimitives.ReadUInt32BigEndian(data);
+            if (size > data.Length - 12) return false;
+            var kind = data.Slice(4,4);
+            if (first && (!kind.SequenceEqual("IHDR"u8) || size != 13)) return false;
+            first = false;
+            if (kind.SequenceEqual("IDAT"u8) && size > 0) pixels = true;
+            if (kind.SequenceEqual("IEND"u8))
+                return pixels && size == 0 && data.Length == 12 && BinaryPrimitives.ReadUInt32BigEndian(data[8..]) == 0xAE426082;
+            data = data[(12 + (int)size)..];
+        }
+        return false;
     }
 
     internal static bool AcceptStatus(string target, HttpStatusCode status) =>

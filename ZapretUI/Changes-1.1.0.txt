@@ -1,0 +1,42 @@
+YouTube
+
+• На вкладке «Стратегии» появился переключатель «Локальный прокси YouTube». Включите его, если отдельные ролики долго открываются или зависают при перемотке. Если с Adaptive задержки остались, попробуйте другие стратегии вручную.
+• Прокси отслеживает паузы при подключении и при повторном использовании соединения. Короткие служебные ответы больше не требуют загрузки 12 КиБ.
+• Время ожидания теперь рассчитывается с учётом скорости установки соединения и первого ответа сервера.
+• Прокси временно пропускает зависший сервер. Остальные серверы проверяются независимо. При смене стратегии пропуски сбрасываются.
+
+Проверка стратегий и диагностика
+
+• Добавили резервный поиск адресов через внешние DNS-серверы по UDP и HTTPS, если системный DNS не нашёл адрес или вернул только нулевые адреса.
+• Параллельно с HTTPS проверяем ответ на увеличенный запрос TLS. Для YouTube отдельно проверяем googlevideo.com.
+• Увеличили объём проверки страниц YouTube и X, проверяем полную загрузку превью и аватаров Discord. Уточнили проверку Discord Gateway.
+• Добавили «Глубокую проверку». Для каждого сервиса отображаются дополнительные показатели. В отчёте видны обрывы, пустые ответы и состояние настройки прокси YouTube. Проверку можно отменить.
+• Воспроизведение видео и голосовые звонки нужно проверять отдельно.
+
+Установка и удаление
+
+• В выбранную папку устанавливаются приложение, библиотеки и core. Служба хранится отдельно в защищённой папке. При обновлении выбор сохраняется.
+• В пользовательской папке рядом с ZapretUI.exe есть ярлык Uninstall ZapretUI.
+• При удалении программа выходит из трея и ждёт остановки компонентов. Перед очисткой пользовательской папки проверяет занятые файлы. При ошибке показывает причину и код. Для удаления драйвера WinDivert может потребоваться перезагрузка.
+
+English
+YouTube
+
+• The Local YouTube proxy switch is now on the Strategies tab. Try it if some videos load slowly or stall when seeking. If delays persist with Adaptive, try other strategies manually.
+• The proxy now detects stalls during connection setup and on reused connections. Short control replies no longer need to reach 12 KiB.
+• Timeouts now depend on how long it takes to connect and receive the first server response.
+• The proxy temporarily skips stalled servers. Switching strategies clears the list.
+
+Strategy checks and diagnostics
+
+• If system DNS fails or returns only zero addresses, checks and the proxy can query external DNS servers over UDP and HTTPS.
+• An additional TLS check runs alongside HTTPS for each target. YouTube also checks googlevideo.com.
+• Checks read more of the YouTube and X pages, verify complete thumbnails and Discord avatars, and validate the Discord Gateway address.
+• Added Deep check. It shows additional metrics for each service. Reports include interruptions, empty responses and the YouTube proxy setting. You can cancel the check.
+• Video playback and voice calls still require a separate check.
+
+Installation and removal
+
+• Your chosen folder now holds the app, libraries and core files. The service stays in a protected directory. Updates remember your choice.
+• In a custom folder, use the Uninstall ZapretUI shortcut next to ZapretUI.exe.
+• The uninstaller closes the tray app, waits for components to stop and checks for locked files before cleaning the custom folder. Errors show a reason and code. Removing WinDivert may require a restart.

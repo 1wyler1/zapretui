@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="264" viewBox="0 0 1280 264">
+<title>ZapretUI 1.1.0</title>
+<defs>
+ <radialGradient id="sky" cx=".763" cy=".52" r=".59"><stop stop-color="#ac5145"/><stop offset=".34" stop-color="#582834"/><stop offset=".7" stop-color="#2c1922"/><stop offset="1" stop-color="#1c151c"/></radialGradient>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffdda0"/><stop offset=".45" stop-color="#ff926f"/><stop offset="1" stop-color="#fa496d" stop-opacity=".03"/></linearGradient>
+ <linearGradient id="logo" x2=".28" y2="1"><stop stop-color="#ffbf90"/><stop offset=".5" stop-color="#ff836f"/><stop offset="1" stop-color="#ff486e"/></linearGradient>
+ <linearGradient id="wave"><stop stop-color="#ec668c" stop-opacity="0"/><stop offset=".24" stop-color="#ff637a"/><stop offset=".56" stop-color="#ffdc9d"/><stop offset=".81" stop-color="#ff9d77"/><stop offset="1" stop-color="#f75c8a"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#fff4d3"/><stop offset=".2" stop-color="#ff9268" stop-opacity=".9"/><stop offset="1" stop-color="#ff7048" stop-opacity="0"/></radialGradient>
+ <clipPath id="cut"><rect width="1280" height="264" rx="22"/></clipPath>
+</defs>
+<g clip-path="url(#cut)">
+<rect width="1280" height="264" fill="url(#sky)"/>
+<circle cx="610" cy="61" r="0.8" fill="#ffd8be" opacity="0.49"/>
+<circle cx="861" cy="35" r="0.7" fill="#ffd8be" opacity="0.62"/>
+<circle cx="797" cy="56" r="1.6" fill="#ffd8be" opacity="0.29"/>
+<circle cx="1051" cy="56" r="1.5" fill="#ffd8be" opacity="0.59"/>
+<circle cx="1129" cy="138" r="1.3" fill="#ffd8be" opacity="0.16"/>
+<circle cx="1071" cy="55" r="1.3" fill="#ffd8be" opacity="0.60"/>
+<circle cx="1170" cy="90" r="0.7" fill="#ffd8be" opacity="0.65"/>
+<circle cx="1263" cy="98" r="0.7" fill="#ffd8be" opacity="0.19"/>
+<circle cx="1107" cy="72" r="0.9" fill="#ffd8be" opacity="0.45"/>
+<circle cx="800" cy="112" r="0.6" fill="#ffd8be" opacity="0.44"/>
+<circle cx="775" cy="125" r="1.1" fill="#ffd8be" opacity="0.48"/>
+<circle cx="699" cy="239" r="0.5" fill="#ffd8be" opacity="0.50"/>
+<circle cx="1118" cy="244" r="1.4" fill="#ffd8be" opacity="0.38"/>
+<circle cx="705" cy="223" r="1.2" fill="#ffd8be" opacity="0.52"/>
+<circle cx="1125" cy="256" r="0.8" fill="#ffd8be" opacity="0.26"/>
+<circle cx="1160" cy="164" r="1.6" fill="#ffd8be" opacity="0.49"/>
+<circle cx="929" cy="7" r="1.4" fill="#ffd8be" opacity="0.43"/>
+<circle cx="1246" cy="166" r="1.3" fill="#ffd8be" opacity="0.40"/>
+<circle cx="1262" cy="176" r="0.9" fill="#ffd8be" opacity="0.29"/>
+<circle cx="641" cy="164" r="1.6" fill="#ffd8be" opacity="0.42"/>
+<circle cx="1086" cy="152" r="0.8" fill="#ffd8be" opacity="0.24"/>
+<circle cx="1028" cy="19" r="1.3" fill="#ffd8be" opacity="0.34"/>
+<circle cx="1179" cy="154" r="1.2" fill="#ffd8be" opacity="0.58"/>
+<circle cx="684" cy="81" r="1.5" fill="#ffd8be" opacity="0.55"/>
+<circle cx="924" cy="34" r="1.0" fill="#ffd8be" opacity="0.43"/>
+<circle cx="797" cy="138" r="1.1" fill="#ffd8be" opacity="0.17"/>
+<circle cx="760" cy="81" r="1.4" fill="#ffd8be" opacity="0.43"/>
+<circle cx="1267" cy="95" r="1.5" fill="#ffd8be" opacity="0.19"/>
+<circle cx="1200" cy="222" r="1.3" fill="#ffd8be" opacity="0.55"/>
+<circle cx="910" cy="4" r="0.7" fill="#ffd8be" opacity="0.43"/>
+<circle cx="714" cy="99" r="1.3" fill="#ffd8be" opacity="0.45"/>
+<circle cx="1135" cy="147" r="1.4" fill="#ffd8be" opacity="0.50"/>
+<circle cx="643" cy="80" r="0.7" fill="#ffd8be" opacity="0.61"/>
+<circle cx="1055" cy="54" r="0.6" fill="#ffd8be" opacity="0.24"/>
+<circle cx="744" cy="95" r="1.2" fill="#ffd8be" opacity="0.20"/>
+<circle cx="1018" cy="254" r="1.1" fill="#ffd8be" opacity="0.44"/>
+<circle cx="1168" cy="89" r="1.1" fill="#ffd8be" opacity="0.19"/>
+<circle cx="980" cy="135" r="120" fill="none" stroke="#ffb698" stroke-opacity=".18"/>
+<circle cx="980" cy="135" r="145" fill="none" stroke="#ffb698" stroke-opacity=".18"/>
+<circle cx="980" cy="135" r="184" fill="none" stroke="#ffb698" stroke-opacity=".18"/>
+<circle cx="980" cy="135" r="235" fill="none" stroke="#ffb698" stroke-opacity=".18"/>
+<circle cx="980" cy="135" r="98" fill="url(#sun)"/>
+<path d="M960 86Q960 79 967 83L1020 114Q1028 119 1020 124L967 155Q960 159 960 151Z" fill="#52212c"/>
+<g fill="none" stroke="url(#wave)" stroke-width="1.4" opacity=".72">
+<path d="M575 174C725 178 748 27 869 128S1050 295 1159 149S1260 115 1320 94"/>
+<path d="M575 175C725 182 748 38 869 131S1050 286 1159 147S1260 120 1320 99"/>
+<path d="M575 176C725 186 748 49 869 134S1050 277 1159 145S1260 125 1320 104"/>
+<path d="M575 177C725 190 748 60 869 137S1050 268 1159 143S1260 130 1320 109"/>
+<path d="M575 178C725 194 748 71 869 140S1050 259 1159 141S1260 135 1320 114"/>
+<path d="M575 179C725 198 748 82 869 143S1050 250 1159 139S1260 140 1320 119"/>
+<path d="M575 180C725 202 748 93 869 146S1050 241 1159 137S1260 145 1320 124"/>
+<path d="M575 181C725 206 748 104 869 149S1050 232 1159 135S1260 150 1320 129"/>
+<path d="M575 182C725 210 748 115 869 152S1050 223 1159 133S1260 155 1320 134"/>
+<path d="M575 183C725 214 748 126 869 155S1050 214 1159 131S1260 160 1320 139"/>
+<path d="M575 184C725 218 748 137 869 158S1050 205 1159 129S1260 165 1320 144"/>
+<path d="M575 185C725 222 748 148 869 161S1050 196 1159 127S1260 170 1320 149"/>
+<path d="M575 186C725 226 748 159 869 164S1050 187 1159 125S1260 175 1320 154"/>
+<path d="M575 187C725 230 748 170 869 167S1050 178 1159 123S1260 180 1320 159"/>
+<path d="M575 188C725 234 748 181 869 170S1050 169 1159 121S1260 185 1320 164"/>
+<path d="M575 189C725 238 748 192 869 173S1050 160 1159 119S1260 190 1320 169"/>
+<path d="M575 190C725 242 748 203 869 176S1050 151 1159 117S1260 195 1320 174"/>
+<path d="M575 191C725 246 748 214 869 179S1050 142 1159 115S1260 200 1320 179"/>
+<path d="M575 192C725 250 748 225 869 182S1050 133 1159 113S1260 205 1320 184"/>
+<path d="M575 193C725 254 748 236 869 185S1050 124 1159 111S1260 210 1320 189"/>
+<path d="M575 194C725 258 748 247 869 188S1050 115 1159 109S1260 215 1320 194"/>
+<path d="M575 195C725 262 748 258 869 191S1050 106 1159 107S1260 220 1320 199"/>
+</g>
+<circle cx="869" cy="140" r="15" fill="url(#glow)"/><circle cx="869" cy="140" r="2.4" fill="#ffeacc"/>
+<circle cx="869" cy="185" r="15" fill="url(#glow)"/><circle cx="869" cy="185" r="2.4" fill="#ffeacc"/>
+<circle cx="1159" cy="115" r="15" fill="url(#glow)"/><circle cx="1159" cy="115" r="2.4" fill="#ffeacc"/>
+<circle cx="1159" cy="143" r="15" fill="url(#glow)"/><circle cx="1159" cy="143" r="2.4" fill="#ffeacc"/>
+<circle cx="980" cy="15" r="15" fill="url(#glow)"/><circle cx="980" cy="15" r="2.4" fill="#ffeacc"/>
+<circle cx="796" cy="135" r="15" fill="url(#glow)"/><circle cx="796" cy="135" r="2.4" fill="#ffeacc"/>
+<path transform="translate(58 67) scale(2.08)" d="M0 9 40 1 17 23 40 21 0 31 23 9Z" fill="url(#logo)"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="140" y="129" font-weight="700" font-size="80" letter-spacing="-3" fill="#fff8f5">apretUI</text>
+<rect x="447" y="73" width="143" height="62" rx="15" fill="#452229" stroke="#9e5150"/>
+<text x="518" y="117" font-size="38" font-weight="700" text-anchor="middle" fill="#ffab90">1.1.0</text>
+<text x="63" y="195" font-size="29" font-weight="500" fill="#ffdbd1">YouTube, стратегии и диагностика</text>
+</g></g>
+</svg>

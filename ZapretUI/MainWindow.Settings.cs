@@ -74,6 +74,7 @@ public partial class MainWindow
     private void CloseLicense_Click(object sender, RoutedEventArgs e) => ShowSection();
 
     private void LoginPref_Click(object sender, RoutedEventArgs e) => ChangeLogin(LoginPref.IsChecked == true);
+    private void VideoRelayPref_Click(object sender, RoutedEventArgs e) => ToggleVideoRelay();
 
     private void Language_Click(object sender, RoutedEventArgs e)
     {
@@ -103,6 +104,8 @@ public partial class MainWindow
         FeedDaily.IsChecked = _settings.FeedRefreshHours == 24;
         TrayPref.IsChecked = _settings.MinimizeToTray;
         AlertsPref.IsChecked = _settings.BackgroundAlerts;
+        VideoRelayPref.IsChecked = _settings.YouTubeRelayEnabled;
+        VideoRelayPref.IsEnabled = !_isBenchmarking;
         IntroPref.IsChecked = _settings.ShowIntro;
         WavesPref.IsChecked = _settings.AnimateWaves;
         ApplyTheme(_settings.Theme);

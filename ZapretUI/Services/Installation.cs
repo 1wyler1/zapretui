@@ -4,6 +4,21 @@ namespace ZapretUI.Services;
 
 internal static class Installation
 {
+    internal static bool IsInstalled()
+    {
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory,"unins000.exe"))) return true;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8F4E2C91-3B7A-4D62-9A15-7C8E4F12B603}_is1");
+            if (key?.GetValue("InstallLocation") is not string root ||
+                !File.Exists(Path.Combine(root,"unins000.exe"))) return false;
+            string folder = File.ReadAllText(Path.Combine(root,"client-location.txt")).TrimEnd('\r','\n');
+            return string.Equals(folder,Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),StringComparison.OrdinalIgnoreCase);
+        }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     internal static int Validate(string path)
     {
         try

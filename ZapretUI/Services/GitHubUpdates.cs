@@ -19,7 +19,7 @@ internal sealed class GitHubUpdates
     private static readonly HttpClient Client = new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
     { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 32768 };
     internal static readonly Version Current = new(typeof(GitHubUpdates).Assembly.GetName().Version!.ToString(3));
-    internal static string Label(Version v) => v.ToString(v.Build > 0 ? 3 : 2);
+    internal static string Label(Version v) => v.ToString(v.Build < 0 || v is { Major: 1, Minor: 0, Build: 0 } ? 2 : 3);
     // Only the historical changelog order differs from numerical order.
     internal static int Compare(Version a, Version b)
     {

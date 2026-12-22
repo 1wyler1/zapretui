@@ -13,6 +13,13 @@ public partial class MainWindow
     private WindowState _restoreState = WindowState.Normal;
     private bool _exiting, _restoring;
 
+    internal void RequestExit()
+    {
+        if (_exiting) return;
+        if (_domainsDirty) RestoreFromTray();
+        Close();
+    }
+
     internal void StartDesktop(bool background)
     {
         try
@@ -29,11 +36,7 @@ public partial class MainWindow
             _videoItem.Click += (_, _) => ToggleVideoRelay();
             menu.Items.Add(_videoItem);
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add(UiText.Get("Выйти из ZapretUI"), null, (_, _) =>
-            {
-                if (_domainsDirty) RestoreFromTray();
-                Close();
-            });
+            menu.Items.Add(UiText.Get("Выйти из ZapretUI"), null, (_, _) => RequestExit());
             _tray = new Forms.NotifyIcon
             {
                 Icon = (Drawing.Icon)icon.Clone(),
@@ -98,6 +101,8 @@ public partial class MainWindow
     private void RefreshTray()
     {
         LoginPref.IsEnabled = !_isBenchmarking;
+        VideoRelayPref.IsChecked = _settings.YouTubeRelayEnabled;
+        VideoRelayPref.IsEnabled = !_isBenchmarking;
         if (_tray == null) return;
         string status = _isBenchmarking ? UiText.Get("ZapretUI · Проверка стратегий") :
             _runner.IsRunning ? UiText.Format($"ZapretUI · Подключено · {_activeStrategy?.ShortCode}") : UiText.Get("ZapretUI · Отключено");
@@ -117,10 +122,14 @@ public partial class MainWindow
         if (!SaveCurrentSettings())
         {
             _settings.YouTubeRelayEnabled = old;
+            SaveHint.Text = UiText.Get("Не удалось сохранить");
+            SaveHint.Foreground = Amber;
             _tray?.ShowBalloonTip(4000, "ZapretUI", UiText.Get("Не удалось сохранить настройку YouTube."), Forms.ToolTipIcon.Warning);
         }
         else
         {
+            SaveHint.Text = UiText.Get("Изменения сохранены");
+            SaveHint.Foreground = Accent;
             bool running = _runner.IsRunning;
             SyncVideo(running);
             if (running && _settings.YouTubeRelayEnabled && _video == null)

@@ -103,13 +103,16 @@ internal static partial class HealthCheck
     }
 
     // Only fixed check labels, built-in file names and timings. No raw logs or exceptions.
-    internal static string Report(IEnumerable<HealthItem> rows,bool network=false)
+    internal static string Report(IEnumerable<HealthItem> rows,bool network=false,bool transfers=false)
     {
         var output=new StringBuilder("ZapretUI ").AppendLine(GitHubUpdates.Current.ToString(3));
         output.AppendLine(DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"));
         var items=rows.OrderByDescending(row=>row.Warning).ToArray();
-        output.AppendLine($"Mode={(network?"LOCAL+NETWORK":"LOCAL")} · Checks={items.Length} · Warnings={items.Count(x=>x.Warning)}");
+        output.AppendLine($"Mode={(transfers?"LOCAL+NETWORK+TRANSFER":network?"LOCAL+NETWORK":"LOCAL")} · Checks={items.Length} · Warnings={items.Count(x=>x.Warning)}");
         if(!network) output.AppendLine(L("Сетевые запросы не выполнялись.","Network checks were not run."));
+        else if(transfers) output.AppendLine(L(
+            "Передача данных · отдельные HTTPS-запросы без системного прокси. Время от начала запроса. Проверка страниц и файлов не подтверждает воспроизведение видео и работу звонков.",
+            "Data transfer · separate HTTPS requests without the system proxy. Times from request start. Page and file checks cannot confirm video playback or voice calls."));
         else output.AppendLine(L("TLS не проверяет воспроизведение, звонки или вход в аккаунт.","TLS checks do not test playback, calls or sign-in."));
         foreach(var row in items) output.Append('[').Append(row.Level).Append("] ").Append(row.Name).Append(" — ").AppendLine(row.Detail);
         return output.ToString();

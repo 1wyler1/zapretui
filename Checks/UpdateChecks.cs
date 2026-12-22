@@ -60,6 +60,21 @@ internal static class UpdateChecks
         check(ReleaseHistory.Available(update,latest,false)=="current\n\nZapretUI 1.0.5\n\nfive","45 to 55");
         check(GitHubUpdates.Compare(new(1,0,4),latest)<0 && GitHubUpdates.Compare(latest,five)<0,"public order 4 < 45 < 5");
         check(GitHubUpdates.Label(next)=="1.0.55" && GitHubUpdates.Compare(new(1,0,56),next)>0,"direct numbering");
+        var sixty = new Version(1,0,60);
+        var currentRelease = update with {Version="1.0.60",History=new(){["1.0.60"]="new",["1.0.55"]="previous"}};
+        var sixtyBytes = JsonSerializer.SerializeToUtf8Bytes(currentRelease);
+        var sixtyManifest = JsonSerializer.SerializeToUtf8Bytes(new {Data=sixtyBytes, Signature=key.SignData(sixtyBytes,HashAlgorithmName.SHA256)});
+        check(GitHubUpdates.Verify(sixtyManifest,next,pub)?.Version=="1.0.60","55 to 60");
+        check(GitHubUpdates.Verify(sixtyManifest,sixty,pub)==null,"60 no loop");
+        check(ReleaseHistory.Available(currentRelease,next,false)=="new","55 to 60 history");
+        var oneTen = new Version(1,1,0);
+        check(GitHubUpdates.Label(oneTen)=="1.1.0" && GitHubUpdates.Label(new(1,1,0,0))=="1.1.0","keep zero patch in version label");
+        foreach (var old in new[]{latest,five,next,sixty})
+        {
+            check(GitHubUpdates.Verify(Pack(),old,pub)?.Version=="1.1.0","direct upgrade to 1.1.0 from "+old);
+            check(ReleaseHistory.Previous("1.1.0|"+old+".0",oneTen)==old,"read upgrade marker from "+old);
+        }
+        check(GitHubUpdates.Verify(sixtyManifest,oneTen,pub)==null,"1.1.0 never offers 1.0.60");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}

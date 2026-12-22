@@ -110,6 +110,13 @@ internal sealed class SafeFiles : IDisposable
         catch { lease.Dispose(); throw; }
     }
 
+    internal static void CheckDeletable(string path)
+    {
+        const uint DeleteAccess=0x10000;
+        using var file=Open(path,DeleteAccess|ReadAttributes,FileShare.ReadWrite|FileShare.Delete,FileMode.Open,false);
+        if ((File.GetAttributes(path)&FileAttributes.ReadOnly)!=0) throw new UnauthorizedAccessException();
+    }
+
     // The lease on the parent does not protect an individual file from replacement.
     internal static SafeFileHandle LockFile(string path) =>
         Open(path,GenericRead|GenericWrite,FileShare.None,FileMode.OpenOrCreate,false,singleLink:true);

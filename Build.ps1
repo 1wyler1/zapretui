@@ -47,7 +47,7 @@ try {
     Write-Host "Application: $app"
     if ($AppOnly) { return }
     if (!(Test-Path -LiteralPath $Iscc -PathType Leaf)) { throw 'Install Inno Setup 7 or pass -Iscc' }
-    $label = if (([version]$version).Build) { $version } else { ([version]$version).ToString(2) }
+    $label = $version
     & $Iscc /Q "/DReleaseVersion=$label" "/DPublishRoot=$app" "/O$dist" /FZapretUI-Setup "$PSScriptRoot/setup.iss"
     if ($LASTEXITCODE) { throw 'Inno Setup failed' }
     $exe = Get-Item "$dist/ZapretUI-Setup.exe"

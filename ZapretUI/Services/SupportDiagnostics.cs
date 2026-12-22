@@ -216,6 +216,10 @@ internal static partial class HealthCheck
             string reason=ex switch { OperationCanceledException=>"TIMEOUT", SocketException s=>s.SocketErrorCode.ToString(),
                 AuthenticationException=>"TLS_AUTH", IOException=>"IO", _=>"FAILED" };
             string tip=stage switch {
+                "DNS" when host.EndsWith("youtube.com",StringComparison.OrdinalIgnoreCase) &&
+                    ex is SocketException { SocketErrorCode: SocketError.HostNotFound } =>
+                    L("Домен не найден через текущий DNS. Некоторые провайдеры подменяют ответы 1.1.1.1 и 8.8.8.8 для YouTube — включите DoH или выберите другой DNS (например, 1.0.0.1, 9.9.9.9 или DNS провайдера).",
+                      "Domain not found via current DNS. Some ISPs spoof 1.1.1.1 and 8.8.8.8 for YouTube — enable DoH or switch DNS (e.g. 1.0.0.1, 9.9.9.9 or ISP DNS)."),
                 "DNS"=>L("Проверьте DNS.","Check DNS."),
                 "TCP"=>L("Проверьте доступ к порту 443.","Check access to port 443."),
                 "TLS" when ex is OperationCanceledException=>L("Повторите с другой стратегией и сравните.","Compare with another strategy."),

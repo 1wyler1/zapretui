@@ -36,14 +36,24 @@ internal static class ServiceSetup
                 ServiceBase.Run(instance);
                 return 0;
             }
-            if(args is not (["--prepare",_] or ["--install" or "--remove"])) return 1;
+            if(args[0] is "--probe-client" or "--deploy-client") return ClientPackage.Run(args);
+            if(args is not (["--prepare" or "--inventory",_] or ["--install" or "--remove" or "--close-client"])) return 1;
             using var user=WindowsIdentity.GetCurrent();
             if(!new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)) return 1;
             bool preparing=args[0]=="--prepare";
             if(!preparing)
             {
                 SafeFiles.RequireProtected(Environment.ProcessPath!);
+                if (args[0]=="--close-client")
+                    return Removal.CloseClient(AppContext.BaseDirectory) ? 0 : 3;
+                if (args[0]=="--inventory")
+                {
+                    ClientPackage.Inventory(AppContext.BaseDirectory,ClientPackage.Validate(args[1],AppContext.BaseDirectory));
+                    return 0;
+                }
             }
+            if(args[0]=="--remove" && !Removal.WaitForImage(
+                Path.Combine(ClientPackage.Folder(AppContext.BaseDirectory),"ZapretUI.exe"),false,2000)) return 3;
             string expected=preparing ? '"'+Path.Combine(Path.GetFullPath(args[1]),"ZapretUI.Service.exe")+'"' : Image;
             using var existing=Registry.LocalMachine.OpenSubKey(Key);
             if(existing!=null)
@@ -53,13 +63,16 @@ internal static class ServiceSetup
                 using var controller=new ServiceController(Name);
                 if(controller.Status!=ServiceControllerStatus.Stopped)
                 {
-                    if(controller.Status!=ServiceControllerStatus.StopPending) controller.Stop();
+                    if(controller.Status!=ServiceControllerStatus.StopPending) controller.Stop(false);
                     controller.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(18));
                 }
             }
             if(args[0]=="--remove")
             {
-                if(existing!=null) Configure("delete",Name);
+                if(!Removal.WaitForWorkers(AppContext.BaseDirectory)) return 4;
+                Removal.ReleaseDriver(AppContext.BaseDirectory);
+                int cleanup=ClientCleanup.RemoveRegistered(AppContext.BaseDirectory);
+                if(cleanup!=0) return cleanup;
                 string folder=Path.Combine(AppContext.BaseDirectory,".engine-lists");
                 if(Directory.Exists(folder))
                 {
@@ -67,6 +80,7 @@ internal static class ServiceSetup
                     foreach(string name in BrokerProtocol.ListNames) File.Delete(Path.Combine(folder,name));
                     if(!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
                 }
+                if(existing!=null) Configure("delete",Name);
                 return 0;
             }
             if(args[0]=="--prepare") return 0;

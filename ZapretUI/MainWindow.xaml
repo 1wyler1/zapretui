@@ -1101,6 +1101,28 @@
                                     <TextBlock Grid.Column="2" x:Name="AdaptiveAction" Text="{ui:Loc 'Подобрать и включить  →'}" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center"/>
                                 </Grid>
                             </Button>
+                            <Border x:Name="VideoRelayRow" DockPanel.Dock="Bottom" CornerRadius="8"
+                                    Background="{DynamicResource ThemeTint}" BorderBrush="{DynamicResource ThemeLine}" BorderThickness="1"
+                                    Padding="12,9" Margin="2,6,9,4">
+                                <DockPanel>
+                                    <Grid DockPanel.Dock="Bottom" Margin="0,7,0,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource ThemeHighlight}" Margin="10,2,0,0"/>
+                                        <TextBlock Grid.Column="1" FontSize="11.5" Foreground="#B1C6CB" TextWrapping="Wrap"
+                                                   Text="{ui:Loc 'Не все стратегии одинаково хорошо работают с прокси. Если с Adaptive видео всё ещё грузятся долго, переключайте стратегии вручную, пока не найдёте ту, с которой нет задержек.'}"/>
+                                    </Grid>
+                                    <CheckBox x:Name="VideoRelayPref" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center"
+                                              AutomationProperties.Name="{ui:Loc 'Локальный прокси YouTube'}" Click="VideoRelayPref_Click"/>
+                                    <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeDeep}" CornerRadius="6" Width="34" Height="34" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="&#xE714;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{ui:Loc 'Локальный прокси YouTube'}" FontSize="13.5" FontWeight="SemiBold" Foreground="#E4EDF4"/>
+                                        <TextBlock Text="{ui:Loc 'Если видео зависает при запуске или перемотке, прокси пробует другой сервер.'}"
+                                                   Foreground="#9BABBB" Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                             <ListBox x:Name="StrategyList" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      ItemContainerStyle="{StaticResource StrategyRow}" SelectionChanged="StrategyList_SelectionChanged" VirtualizingPanel.ScrollUnit="Pixel">
                                 <ListBox.ItemTemplate>
@@ -1641,11 +1663,12 @@
                         </Border>
                         <WrapPanel Margin="0,10,0,2">
                             <Button x:Name="HealthNetwork" Style="{StaticResource Action}" Foreground="{DynamicResource ThemeHighlight}" Click="HealthNetwork_Click" Content="{ui:Loc 'Проверить сеть'}" Margin="0,0,8,4"/>
+                            <Button x:Name="HealthTransfer" Style="{StaticResource Action}" Foreground="{DynamicResource ThemeHighlight}" Click="HealthTransfer_Click" Content="{ui:Loc 'Глубокая проверка'}" Margin="0,0,8,4"/>
                             <Button x:Name="HealthSave" Style="{StaticResource Action}" Click="HealthSave_Click" Content="{ui:Loc 'Сохранить .txt'}" IsEnabled="False" Margin="0,0,8,4"/>
                             <Button x:Name="HealthCopy" Style="{StaticResource Action}" Click="HealthCopy_Click" Content="{ui:Loc 'Копировать отчёт'}" IsEnabled="False" Margin="0,0,0,4"/>
                         </WrapPanel>
                         <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource ThemeNote}" FontSize="12" Margin="0,0,0,6"
-                                   Text="{ui:Loc '«Проверить сеть» подключается к GitHub, YouTube, Discord, X и выбранным сервисам активного VPN в AI Services. Проверяется соединение, без входа в аккаунт. Отчёт можно открыть перед отправкой. Он не содержит IP, ключей или текста журнала.'}"/>
+                                   Text="{ui:Loc '«Проверить сеть» проверяет соединение с GitHub, YouTube, Discord, X и выбранными сервисами активного VPN. «Глубокая проверка» дополнительно загружает страницы и файлы YouTube, Discord и X без системного прокси. Видео и звонки не проверяются. Отчёт не содержит IP, ключей и содержимого ответов.'}"/>
                         <ItemsControl x:Name="HealthRows" Margin="0,4">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

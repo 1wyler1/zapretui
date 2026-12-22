@@ -1,0 +1,4 @@
+Локальный прокси YouTube теперь на вкладке «Стратегии». Улучшили переключение видеосерверов, проверку стратегий и DNS. Добавили глубокую диагностику загрузки, выбор папки для файлов приложения и исправления удаления.
+
+English
+The local YouTube proxy is now on the Strategies tab. Improved video server switching, strategy checks and DNS recovery. Added deep transfer diagnostics, custom app folders and uninstall fixes.

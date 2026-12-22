@@ -14,6 +14,7 @@ internal sealed record BrokerReply(int Pid=0, string? Error=null, int? Exit=null
 internal static class BrokerProtocol
 {
     internal const string ServiceName="ZapretUI.Network";
+    internal static string ExitEvent(int pid) => $@"Local\ZapretUI.8F4E2C91.Exit.{pid}";
     internal static string PipeName => "ZapretUI.Network." + typeof(BrokerProtocol).Assembly.GetName().Version!.ToString(3);
     internal static readonly string[] ListNames=["list-general-user.txt","list-exclude-user.txt","ipset-exclude-user.txt"];
     internal const int ListLimit=2*1024*1024;

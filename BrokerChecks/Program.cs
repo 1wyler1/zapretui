@@ -12,8 +12,135 @@ internal class BrokerChecks
         count++;
     }
 
+    private static void CheckClientFolder()
+    {
+        var root=Directory.CreateTempSubdirectory("ZapretUI-Layout-");
+        try
+        {
+            var home=Directory.CreateDirectory(Path.Combine(root.FullName,"Service")).FullName;
+            var target=Path.Combine(root.FullName,"Рабочий стол","Zapret UI");
+            Check(ClientPackage.Folder(home)==home,"integrated client");
+            Check(ClientCleanup.RemoveRegistered(home)==0,"integrated client left to Inno");
+            string stage=Directory.CreateDirectory(Path.Combine(home,".client")).FullName;
+            foreach(string bad in new[]{"relative",root.FullName,home,Path.Combine(home,"nested"),
+                    @"\\server\share\app",@"C:\",@"C:\temp\..\app",@"C:\temp:alt",@"C:\temp.\app"})
+            {
+                try {ClientPackage.Validate(bad,home);Check(false,"invalid client path");}
+                catch(InvalidDataException){count++;}
+            }
+            File.WriteAllText(Path.Combine(home,"client-location.txt"),target+"\r\n",System.Text.Encoding.UTF8);
+            Check(ClientPackage.Folder(home)==target,"registered unicode client location");
+            var app=Path.Combine(stage,"ZapretUI.exe");
+            File.WriteAllText(app,"example");
+            const string link = "Uninstall ZapretUI.lnk";
+            File.WriteAllText(Path.Combine(stage,link),"test shortcut");
+            var sub=Directory.CreateDirectory(Path.Combine(stage,"core","v1","ai")).FullName;
+            var vpn=Path.Combine(sub,"xray.exe");
+            File.WriteAllText(vpn,"xray-test");
+            File.WriteAllText(Path.Combine(home,"ZapretUI.Service.exe"),"protected");
+            ClientPackage.Inventory(home);
+            Check(ClientPackage.Files(home).Count()==3,"inventory only contains client files");
+            using var user=WindowsIdentity.GetCurrent();
+            if(new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator))
+            {
+                try {ClientPackage.Install(home,target);Check(false,"elevated deployment");}
+                catch(UnauthorizedAccessException){count++;}
+                return;
+            }
+            ClientPackage.Probe(home,target);
+            Check(!Directory.Exists(target),"probe does not leave an installation behind");
+            Directory.CreateDirectory(target);
+            var exe=Path.Combine(target,"ZapretUI.exe");
+            var copy=Path.Combine(target,"core","v1","ai","xray.exe");
+            File.WriteAllText(exe,"unrelated");
+            try {ClientPackage.Probe(home,target);Check(false,"early detection of unrelated app");}
+            catch(IOException){count++;}
+            try {ClientPackage.Install(home,target);Check(false,"replaced unrelated app");}
+            catch(IOException){count++;}
+            Check(File.ReadAllText(exe)=="unrelated","collision preserved");
+            File.Delete(exe);
+            File.WriteAllText(vpn,"corrupt");
+            try {ClientPackage.Install(home,target);Check(false,"accepted modified payload");}
+            catch(InvalidDataException){count++;}
+            Check(!File.Exists(exe) && !File.Exists(copy),"no partial files");
+            File.WriteAllText(vpn,"xray-test");
+            ClientPackage.Install(home,target);
+            Check(File.ReadAllText(copy)=="xray-test" && File.ReadAllText(exe)=="example","full client payload");
+            Check(File.ReadAllText(Path.Combine(target,link))=="test shortcut","uninstall shortcut beside client");
+            Check(!File.Exists(Path.Combine(target,"ZapretUI.Service.exe")),"no service in writable directory");
+            var extra=Path.Combine(target,"notes.txt");
+            File.WriteAllText(extra,"keep");
+            var driverDir=Directory.CreateDirectory(Path.Combine(stage,"core","v1.0.55","bin")).FullName;
+            var oldDriver=Path.Combine(driverDir,"WinDivert64.sys");
+            File.WriteAllText(oldDriver,"old test driver");
+            ClientPackage.Inventory(home,target);
+            File.Delete(exe); // The synthetic text fixture has no executable version metadata.
+            ClientPackage.Install(home,target);
+            var installedDriver=Path.Combine(target,"core","v1.0.55","bin","WinDivert64.sys");
+            File.Delete(oldDriver);
+            ClientPackage.Inventory(home,target);
+            Check(File.Exists(installedDriver),"previous version installed");
+            using (var busy=new FileStream(installedDriver,FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                Check(ClientCleanup.RemoveRegistered(home)==ClientCleanup.Busy,"readable file locked against deletion");
+                Check(File.Exists(exe)&&File.Exists(Path.Combine(target,link)),"failed preflight keeps launcher and shortcut");
+            }
+            using var held=new FileStream(installedDriver,FileMode.Open,FileAccess.Read,FileShare.None);
+            var release=Task.Run(async ()=>{await Task.Delay(350);held.Dispose();});
+            File.WriteAllText(copy,"changed");
+            Check(ClientCleanup.RemoveRegistered(home)==0,"retry client cleanup");
+            Check(ClientCleanup.RemoveRegistered(home)==0,"repeat removal");
+            release.GetAwaiter().GetResult();
+            Check(!File.Exists(installedDriver) && !Directory.Exists(Path.Combine(target,"core","v1.0.55")),
+                "retry a locked file and remove empty former core version");
+            Check(!File.Exists(exe) && File.Exists(copy) && File.Exists(extra),"only original files removed");
+            Check(!File.Exists(Path.Combine(target,link)),"remove uninstall shortcut with client");
+            Check(File.ReadAllText(Path.Combine(home,"ZapretUI.Service.exe"))=="protected","service untouched");
+        }
+        finally {root.Delete(true);}
+    }
+
+    private static void CheckShutdown()
+    {
+        string home=AppContext.BaseDirectory;
+        string driver=Path.Combine(RunnerPaths.RuntimePath(home),"bin","WinDivert64.sys");
+        Check(Removal.IsOwnDriver(home,driver),"driver registered in current runtime");
+        Check(Removal.IsOwnDriver(home,@"\??\"+driver.ToUpperInvariant()),"NT driver path");
+        Check(!Removal.IsOwnDriver(home,null),"missing driver registration");
+        Check(!Removal.IsOwnDriver(home,driver+".old"),"different driver");
+        Check(!Removal.IsOwnDriver(home,Path.Combine(home,"core","v0.1.2","bin","WinDivert64.sys")),"another version");
+        Check(!Removal.IsOwnDriver(home,Path.Combine(home,"other","WinDivert64.sys")),"third-party copy");
+
+        string name="TestExit"+Guid.NewGuid().ToString("N")[..8]+".exe";
+        string host=Path.Combine(home,name);
+        string token=Guid.NewGuid().ToString("N");
+        using var ready=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ZapretUI.Check."+token);
+        File.Copy(Path.Combine(home,"BrokerChecks.exe"),host);
+        try
+        {
+            using var child=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(host,
+                "--test-exit "+token){UseShellExecute=false,CreateNoWindow=true})!;
+            Check(ready.WaitOne(8000),"test child registered its exit event");
+            Check(Removal.WaitForImage(Path.Combine(home,"other",name),true,200) && !child.HasExited,
+                "identical name at another path is ignored");
+            Check(!Removal.WaitForImage(host,false,100) && !child.HasExited,"timeout never forces termination");
+            Check(Removal.WaitForImage(host,true,5000) && child.WaitForExit(1000) && child.ExitCode==0,
+                "request normal exit and wait for process");
+            Check(Removal.WaitForImage(host,true,100),"already closed");
+        }
+        finally {File.Delete(host);}
+    }
+
     static async Task Main(string[] args)
     {
+        if(args is ["--test-exit",string idText] && Guid.TryParseExact(idText,"N",out _))
+        {
+            using var signal=new EventWaitHandle(false,EventResetMode.AutoReset,BrokerProtocol.ExitEvent(Environment.ProcessId));
+            using var ready=EventWaitHandle.OpenExisting(@"Local\ZapretUI.Check."+idText);
+            ready.Set();
+            Environment.ExitCode=signal.WaitOne(10000) ? 0 : 10;
+            return;
+        }
         if(args is ["--test-client",string token] && Guid.TryParseExact(token,"N",out _))
         {
             using var connection=BrokerClient.Connect("ZapretUI.Test."+token);
@@ -22,6 +149,8 @@ internal class BrokerChecks
             if(response.Pid!=Environment.ProcessId) throw new IOException();
             return;
         }
+        CheckShutdown();
+        CheckClientFolder();
         byte[][] files=["example.org\n"u8.ToArray(),[],[]];
         var q=new BrokerRequest(Operation.Start,"V3",Lists:files);
         foreach(var item in StrategyStore.Load())

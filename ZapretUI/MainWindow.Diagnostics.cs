@@ -7,7 +7,7 @@ public partial class MainWindow
 {
     private CancellationTokenSource? _healthTask;
     private string _healthReport = "";
-    private bool _withNetwork;
+    private bool _withNetwork, _withTransfers;
     private readonly SupportEvents _supportEvents = new();
 
     private void LogHealth_Click(object sender, RoutedEventArgs e)
@@ -18,17 +18,29 @@ public partial class MainWindow
         HealthChoice.Focus();
     }
 
-    private void HealthRefresh_Click(object sender, RoutedEventArgs e) => RefreshHealth(_withNetwork);
+    private void HealthRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (_healthTask is null) RefreshHealth(_withNetwork, _withTransfers);
+        else
+        {
+            HealthRefresh.IsEnabled = false;
+            _healthTask.Cancel();
+        }
+    }
+    private void HealthTransfer_Click(object sender, RoutedEventArgs e) => RefreshHealth(true, true);
     private void HealthNetwork_Click(object sender, RoutedEventArgs e) => RefreshHealth(true);
 
-    private async void RefreshHealth(bool network)
+    private async void RefreshHealth(bool network, bool transfers = false)
     {
         _healthTask?.Cancel();
         using var task = new CancellationTokenSource();
         _healthTask = task;
         _withNetwork = network;
-        HealthRefresh.Content = network ? (UiText.English ? "Repeat all" : "Повторить всё") : UiText.Get("Проверить снова");
-        HealthRefresh.IsEnabled = HealthNetwork.IsEnabled = HealthCopy.IsEnabled = HealthSave.IsEnabled = false;
+        _withTransfers = transfers;
+        _healthReport = "";
+        HealthRefresh.Content = network ? UiText.Get("Отменить") : UiText.Get("Проверить снова");
+        HealthRefresh.IsEnabled = network;
+        HealthTransfer.IsEnabled = HealthNetwork.IsEnabled = HealthCopy.IsEnabled = HealthSave.IsEnabled = false;
         HealthRows.ItemsSource = null;
         HealthTitle.Text = UiText.English ? "Running checks…" : "Идёт проверка…";
         HealthSummary.Text = network ? "DNS  ·  TCP  ·  TLS" :
@@ -47,7 +59,7 @@ public partial class MainWindow
             var selected=StrategyList.SelectedItem as StrategyItem;
             var strategy=new HealthItem(UiText.English ? "Strategy" : "Стратегия",
                 (UiText.English ? "Active / selected" : "Активна / выбрана") +
-                $" · {HealthCheck.Code(pid.HasValue ? _activeStrategy?.ShortCode : null)} / {HealthCheck.Code(selected?.ShortCode)} · GameFilter {(GameFilterCheck.IsChecked==true?"ON":"OFF")}", HealthLevel.Info);
+                $" · {HealthCheck.Code(pid.HasValue ? _activeStrategy?.ShortCode : null)} / {HealthCheck.Code(selected?.ShortCode)} · GameFilter {(GameFilterCheck.IsChecked==true?"ON":"OFF")} · YT-proxy {(_settings.YouTubeRelayEnabled?"ON":"OFF")}", HealthLevel.Info);
             var tested=_strategies.Where(s=>s.Services.Length>0 || s.Plan!=null).Select(HealthCheck.StrategySummary).ToArray();
             var events=_supportEvents.Snapshot();
             var timeouts=_tgProxy.TimeoutSnapshot();
@@ -73,6 +85,15 @@ public partial class MainWindow
                 task.Token.ThrowIfCancellationRequested();
                 results.AddRange(await probes);
                 results.AddRange(await vpn);
+                if (transfers)
+                {
+                    HealthRows.ItemsSource = results.ToArray();
+                    HealthTitle.Text = UiText.English ? "Checking data transfer…" : "Проверяем передачу данных…";
+                    HealthSummary.Text = UiText.English ? "Pages, API and images" : "Страницы, API и изображения";
+                    var downloads = await Task.Run(() => HealthCheck.Transfers(task.Token), task.Token);
+                    task.Token.ThrowIfCancellationRequested();
+                    results.InsertRange(0, downloads);
+                }
                 if(pid!=_runner.CurrentPid || tunnel!=_tunnel || bridge!=_tgProxy.IsRunning)
                     results.Add(new("ZapretUI",UiText.English ? "Connection changed. Repeat the check." : "Подключение изменилось. Повторите проверку.",HealthLevel.Warning));
             }
@@ -85,22 +106,34 @@ public partial class MainWindow
                 ? UiText.English ? "No issues found" : "Проблем не обнаружено"
                 : UiText.English ? $"Needs attention · {warnings}" : $"Требуют внимания · {warnings}";
             HealthSummary.Text = (UiText.English ? $"Checks · {results.Count}" : $"Проверок · {results.Count}") +
-                $"   /   {DateTime.Now:HH:mm:ss}   /   " + (network ? (UiText.English ? "Network" : "Сеть") : UiText.English ? "Local" : "Локально");
-            _healthReport = HealthCheck.Report(results,network);
+                $"   /   {DateTime.Now:HH:mm:ss}   /   " + (transfers ? UiText.Get("Глубокая проверка") : network ? (UiText.English ? "Network" : "Сеть") : UiText.English ? "Local" : "Локально");
+            _healthReport = HealthCheck.Report(results,network,transfers);
             HealthCopy.IsEnabled = HealthSave.IsEnabled = true;
         }
-        catch (OperationCanceledException) when (task.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (task.IsCancellationRequested)
+        {
+            if (_healthTask == task)
+            {
+                HealthTitle.Text = UiText.English ? "Check cancelled" : "Проверка отменена";
+                HealthSummary.Text = "";
+                HealthRows.ItemsSource = null;
+            }
+        }
         catch (Exception)
         {
             if (!task.IsCancellationRequested)
+            {
                 HealthTitle.Text = UiText.English ? "Check failed. Try again." : "Не удалось завершить проверку. Повторите попытку.";
+                HealthSummary.Text = "";
+            }
         }
         finally
         {
             if (_healthTask == task)
             {
                 _healthTask = null;
-                HealthRefresh.IsEnabled = HealthNetwork.IsEnabled = true;
+                HealthRefresh.Content = network ? (UiText.English ? "Repeat all" : "Повторить всё") : UiText.Get("Проверить снова");
+                HealthRefresh.IsEnabled = HealthTransfer.IsEnabled = HealthNetwork.IsEnabled = true;
             }
         }
     }
