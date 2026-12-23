@@ -204,7 +204,7 @@ public partial class MainWindow
             if (locked.Length!=r.Size || !Convert.ToHexString(SHA256.HashData(locked)).Equals(r.Sha256,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
             var info=new ProcessStartInfo(path){UseShellExecute=true,Verb="open",WorkingDirectory=Environment.SystemDirectory};
-            foreach(var arg in new[]{"/SILENT","/NORESTART","/ZAPRETUPDATE=1","/DIR="+Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)})
+            foreach(var arg in new[]{"/SILENT","/NORESTART","/ZAPRETUPDATE=1"})
                 info.ArgumentList.Add(arg);
             using var setup=Process.Start(info) ?? throw new IOException();
         }

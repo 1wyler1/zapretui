@@ -51,6 +51,9 @@ void Reject(Action action,string test)
     Check(timed.Warning && timed.Detail.Contains("TCP TIMEOUT"),"timeout visible");
     try {await HealthCheck.Measure("github.com",null,ResolveOk,(_,_)=>Task.CompletedTask,Handshake,new CancellationToken(true));Check(false,"cancel");}
     catch(OperationCanceledException){Check(true,"network cancelled");}
+    var mixedDns=await HealthCheck.Measure("example.org",null,_=>Task.FromResult(new[]{IPAddress.Parse("8.8.8.8"),IPAddress.Loopback}),
+        (_,_)=>{called=true;return Task.CompletedTask;},Handshake,token,publicOnly:true);
+    Check(!called && mixedDns.Warning && mixedDns.Detail.Contains("DNS"),"no direct connection to mixed private/public result");
     var history=new SupportEvents();
     history.Observe("Bad Gateway user@example.org");
     for(int i=0;i<35;i++) history.Observe("TIMEOUT https://secret/ 198.51.100.12");
@@ -71,6 +74,19 @@ void Reject(Action action,string test)
         Check(overlap.Warning && !overlap.Detail.Contains("private"),"overlap without names");
         File.WriteAllText(b,"other.example");
         Check(!HealthCheck.DomainLists(a,b).Warning,"lists independent");
+        Check(DomainRules.Normalize("https://WWW.RuTracker.org/forum/index.php?t=1")=="rutracker.org","quick add URL");
+        Check(DomainRules.Normalize("https://WWW.RuTracker.org/forum/",true)=="www.rutracker.org","probe precise host");
+        Check(DomainRules.Normalize("^WWW.Example.org")=="^www.example.org","exact-match host");
+        Check(DomainRules.Normalize("https://user@example.org")==null && DomainRules.Normalize("a..org")==null,"invalid host");
+        Check(DomainRules.Normalize("пример.рф")=="xn--e1afmkfd.xn--p1ai","domain IDN");
+        File.WriteAllText(a,"rutracker.org\n");
+        File.WriteAllText(b,"^forum.rutracker.org\n");
+        DomainRules.Result Match(string name)=>DomainRules.Match(name,a,b,lists.FullName,["test.example"]);
+        Check(Match("forum.rutracker.org") is { Included:true,Excluded:true },"exact exclusion");
+        Check(Match("a.forum.rutracker.org") is { Included:true,Excluded:false },"exact exclusion boundary");
+        Check(!Match("abcrutracker.org").Included && Match("cdn.test.example").Vpn,"suffix boundary and VPN");
+        File.WriteAllText(Path.Combine(lists.FullName,"list-exclude.txt"),"rutracker.org");
+        Check(Match("www.rutracker.org").Excluded,"built-in parent exclusion");
     } finally { lists.Delete(true); }
 }
 {
@@ -219,6 +235,15 @@ using(var deadline=new CancellationTokenSource(8000))
 }
 var items = StrategyStore.Load();
 Check(items.Count==13,"Strategy count");
+foreach(var strategy in items.Append(StrategyStore.Restore(new("V3","V1","V2","S1","M1","V6"),items)!))
+{
+    var sections=string.Join(" ",strategy.Args).Split(" --new ");
+    foreach(var transport in new[]{"--filter-tcp=80,443","--filter-udp=443"})
+        Check(sections.Any(x=>x.Contains(transport) && x.Contains(@"\list-general-user.txt") && x.Contains("--import=h")),
+            strategy.ShortCode+" domain rules "+transport);
+    Check(sections.Any(x=>x.Contains("--template=h") && x.Contains(@"\list-exclude-user.txt")),
+        strategy.ShortCode+" honors domain exclusions");
+}
 Check(items.Select(s=>s.ShortCode).Distinct().Count()==items.Count,"Unique labels");
 Check(items.Select(s=>string.Join(" ",s.Args)).Distinct().Count()==items.Count,"Distinct arguments");
 foreach(var item in items)

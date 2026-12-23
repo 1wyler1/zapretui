@@ -3,14 +3,14 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>ZapretUI.Service</AssemblyName>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Shared>../ZapretUI/Services</Shared>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
-    <Compile Include="$(Shared)/StrategyCompiler.cs;$(Shared)/BrokerProtocol.cs;$(Shared)/RunnerPaths.cs;$(Shared)/RuntimeIntegrity.cs;$(Shared)/SafeFiles.cs;$(Shared)/JobObject.cs;$(Shared)/AiDesktop.cs;$(Shared)/ListenerOwner.cs;$(Shared)/LegacyHosts.cs" />
+    <Compile Include="$(Shared)/StrategyCompiler.cs;$(Shared)/BrokerProtocol.cs;$(Shared)/RunnerPaths.cs;$(Shared)/RuntimeIntegrity.cs;$(Shared)/SafeFiles.cs;$(Shared)/StandardUser.cs;$(Shared)/JobObject.cs;$(Shared)/AiDesktop.cs;$(Shared)/ListenerOwner.cs;$(Shared)/LegacyHosts.cs" />
     <EmbeddedResource Include="../ZapretUI/runtime.sha256" LogicalName="ZapretUI.runtime.sha256" />
   </ItemGroup>
 </Project>

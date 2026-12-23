@@ -35,12 +35,24 @@ public partial class App : Application
         {
             try
             {
-                if (e.Args.Contains("--standard")) throw new InvalidOperationException();
-                Services.DesktopShell.LaunchStandard(background);
+                // Explorer can itself be elevated (for example with UAC disabled).
+                // Never initialize the window until the child's token actually passes the check above.
+                if (e.Args.Contains("--limited")) throw new UnauthorizedAccessException();
+                if (e.Args.Contains("--standard")) Services.StandardUser.Relaunch(identity,background);
+                else
+                {
+                    try { Services.DesktopShell.LaunchStandard(background); }
+                    catch { Services.StandardUser.Relaunch(identity,background); }
+                }
             }
-            catch
+            catch (Exception ex)
             {
-                MessageBox.Show("Запустите ZapretUI без прав администратора.\nStart ZapretUI as a standard user.","ZapretUI");
+                int code=ex is System.ComponentModel.Win32Exception win ? win.NativeErrorCode : ex.HResult;
+                MessageBox.Show("Windows не удалось запустить ZapretUI с обычными правами. В свойствах ZapretUI.exe и ярлыка отключите «Запускать от имени администратора» и откройте приложение через «Пуск».\n" +
+                    "Windows could not start ZapretUI with standard rights. Clear Run as administrator for the app and shortcut, then open it from Start.\n" +
+                    $"Код / Code: {code}","ZapretUI");
+                Shutdown(1);
+                return;
             }
             Shutdown();
             return;

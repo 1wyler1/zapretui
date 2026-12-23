@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
@@ -45,7 +44,7 @@ internal static class ClientPackage
     }
 
     // Build the inventory only from files unpacked by Setup inside the protected directory.
-    internal static void Inventory(string home,string? target=null)
+    internal static void Inventory(string home,string? target=null,bool pending=false)
     {
         var stage = Path.Combine(home, Stage);
         var entries = new List<string>();
@@ -55,6 +54,7 @@ internal static class ClientPackage
             if (relative.Equals("ZapretUI.Service.exe",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
             entries.Add(Hash(file)+"  "+relative);
         }
+        if (pending && entries.Any(x=>x[66..] is History or Manifest)) throw new InvalidDataException();
         if (!File.Exists(Path.Combine(stage,App))) throw new InvalidDataException();
         // Upgrades replace the current inventory. Retain only recorded file names
         // and hashes from earlier core versions at this exact client location.
@@ -68,6 +68,7 @@ internal static class ClientPackage
                 .DistinctBy(x=>x.Name,StringComparer.OrdinalIgnoreCase)
                 .Select(x=>x.Digest+"  "+x.Name).ToArray();
         }
+        if(pending) home=stage;
         File.WriteAllLines(Path.Combine(home,History),old,Encoding.UTF8);
         File.WriteAllLines(Path.Combine(home,Manifest),entries,Encoding.UTF8);
     }
@@ -93,6 +94,18 @@ internal static class ClientPackage
                 throw new InvalidDataException();
             yield return (relative, line[..64]);
         }
+    }
+
+    internal static bool IsLegacyLauncher(string folder)
+    {
+        Validate(folder,Home);
+        if (new DriveInfo(folder[..3]).DriveType is not (DriveType.Fixed or DriveType.Removable)) return false;
+        string path=Path.Combine(folder,App);
+        SafeFiles.Check(path);
+        if (!File.Exists(path)) return false;
+        var info=FileVersionInfo.GetVersionInfo(path);
+        return info.OriginalFilename=="ZapretUI.Launcher.exe" && info.CompanyName=="1wyler1"
+            && info.FileVersion=="1.0.0.0";
     }
 
     private static bool OldClient(string path)
@@ -136,14 +149,14 @@ internal static class ClientPackage
         using var stream=new FileStream(probe,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose);
     }
 
-    internal static void Install(string home, string target)
+    internal static void Install(string home, string target,bool pending=false)
     {
         UserOnly();
         Validate(target,home);
         if (new DriveInfo(target[..3]).DriveType is not (DriveType.Fixed or DriveType.Removable))
             throw new IOException();
         var stage = Path.Combine(home,Stage);
-        var files = Files(home).OrderBy(x => x.Name == App).ToArray();
+        var files = Files(pending ? stage : home).OrderBy(x => x.Name == App).ToArray();
         if (!files.Any(x=>x.Name == App)) throw new IOException();
         using var lease = SafeFiles.Guard(Path.Combine(target, App));
         var exe = Path.Combine(target,App);
@@ -173,6 +186,13 @@ internal static class ClientPackage
                 else File.Move(temp,dest);
                 applied++;
             }
+            // Verify even unchanged files before releasing the rollback copies.
+            foreach (var (relative,digest) in files)
+            {
+                var dest=Path.Combine(target,relative);
+                using var guard=SafeFiles.Guard(dest);
+                if(Hash(dest)!=digest) throw new InvalidDataException();
+            }
         }
         catch
         {
@@ -190,6 +210,26 @@ internal static class ClientPackage
             foreach (var (_,temp,_) in changes) TryDelete(temp);
         }
         foreach (var (_,_,backup) in changes) if (backup != null) TryDelete(backup);
+        // Remove only obsolete, hash-matching runtime files of this registered client.
+        // Keep the inventory for uninstall retries when a driver is still busy.
+        if (pending)
+        {
+            foreach (var (name,digest) in OlderCore(stage))
+            {
+                var path=Path.Combine(target,name);
+                try
+                {
+                    RemoveFile(path,digest,0);
+                    for(var dir=Path.GetDirectoryName(path)!;dir!=target;dir=Path.GetDirectoryName(dir)!)
+                    {
+                        SafeFiles.Check(dir);
+                        if (!Directory.Exists(dir) || Directory.EnumerateFileSystemEntries(dir).Any()) break;
+                        Directory.Delete(dir);
+                    }
+                }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException) { }
+            }
+        }
     }
 
     private static void TryDelete(string path)
@@ -268,54 +308,26 @@ internal static class ClientPackage
         if (failure != null) throw new IOException("Client cleanup incomplete",failure);
     }
 
-    // Setup normally starts this command as the original user. Older updaters were
-    // elevated before Setup launched. In that case go through Explorer and wait for
-    // the user's process before Setup releases its temporary client payload.
+    // Keep both phases synchronous. An already-elevated installer may not
+    // have a standard Explorer instance to delegate the deployment to.
     internal static int Run(string[] args)
     {
-        if (args is ["--probe-client",var folder])
+        if(args is not ["--probe-client" or "--deploy-client",var target]) return 1;
+        bool deploying=args[0]=="--deploy-client";
+        void Execute()
         {
-            using var caller=WindowsIdentity.GetCurrent();
-            // Setup may have started elevated. In that case only validate the string here.
-            // Deployment itself always runs without administrative privileges.
-            if (new WindowsPrincipal(caller).IsInRole(WindowsBuiltInRole.Administrator)) Validate(folder,Home);
-            else Probe(Home,folder);
-            return 0;
+            if(deploying) Install(Home,target,pending:true);
+            else Probe(Home,target);
         }
-        if (args is not (["--deploy-client",_] or ["--deploy-client",_,_])) return 1;
-        string target = Validate(args[1],Home);
-        using var id=WindowsIdentity.GetCurrent();
-        if(new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator))
+        using var caller=WindowsIdentity.GetCurrent();
+        if(caller.IsSystem || caller.User==null) return 1;
+        if(new WindowsPrincipal(caller).IsInRole(WindowsBuiltInRole.Administrator))
         {
-            if (args.Length!=2 || id.IsSystem) return 1;
-            SafeFiles.RequireProtected(Environment.ProcessPath!);
-            string ticket = Guid.NewGuid().ToString("N");
-            using var result=new NamedPipeClientStream(".","ZapretUI.Setup."+ticket,PipeDirection.In,
-                PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly,TokenImpersonationLevel.Identification);
-            using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(2));
-            dynamic windows=Activator.CreateInstance(Type.GetTypeFromCLSID(
-                new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"),true)!)!;
-            object location=0,root=Type.Missing;
-            int hwnd=0;
-            dynamic desktop=windows.FindWindowSW(ref location,ref root,8,out hwnd,1);
-            if(desktop==null || hwnd==0) return 1;
-            desktop!.Document.Application.ShellExecute(Environment.ProcessPath!,
-                args[0]+" \""+target+"\" "+ticket,Home,"open",0);
-            result.Connect(15000);
-            byte[] reply=new byte[1];
-            return result.ReadAsync(reply.AsMemory(),timeout.Token).AsTask().GetAwaiter().GetResult()==1 && reply[0]==1 ? 0 : 1;
+            if(deploying) SafeFiles.RequireProtected(Environment.ProcessPath!);
+            using var token=StandardUser.LimitedToken(caller);
+            WindowsIdentity.RunImpersonated(token,Execute);
         }
-        using var signal=args.Length==3 && Guid.TryParseExact(args[2],"N",out _)
-            ? new NamedPipeServerStream("ZapretUI.Setup."+args[2], PipeDirection.Out,1,
-                PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly) : null;
-        using var handshake=new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        signal?.WaitForConnectionAsync(handshake.Token).GetAwaiter().GetResult();
-        try
-        {
-            Install(Home,target);
-            signal?.WriteByte(1);
-            return 0;
-        }
-        catch { signal?.WriteByte(0); throw; }
+        else Execute();
+        return 0;
     }
 }

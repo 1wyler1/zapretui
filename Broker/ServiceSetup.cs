@@ -36,6 +36,8 @@ internal static class ServiceSetup
                 ServiceBase.Run(instance);
                 return 0;
             }
+            if(args is ["--legacy-launcher",var legacyFolder])
+                return ClientPackage.IsLegacyLauncher(legacyFolder) ? 0 : 1;
             if(args[0] is "--probe-client" or "--deploy-client") return ClientPackage.Run(args);
             if(args is not (["--prepare" or "--inventory",_] or ["--install" or "--remove" or "--close-client"])) return 1;
             using var user=WindowsIdentity.GetCurrent();
@@ -48,7 +50,7 @@ internal static class ServiceSetup
                     return Removal.CloseClient(AppContext.BaseDirectory) ? 0 : 3;
                 if (args[0]=="--inventory")
                 {
-                    ClientPackage.Inventory(AppContext.BaseDirectory,ClientPackage.Validate(args[1],AppContext.BaseDirectory));
+                    ClientPackage.Inventory(AppContext.BaseDirectory,ClientPackage.Validate(args[1],AppContext.BaseDirectory),pending:true);
                     return 0;
                 }
             }

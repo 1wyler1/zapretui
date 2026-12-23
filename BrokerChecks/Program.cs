@@ -100,6 +100,76 @@ internal class BrokerChecks
         finally {root.Delete(true);}
     }
 
+    // Use published payloads in a private fixture. Never run the installer or touch SCM.
+    private static void CheckUpgrade(string oldLauncher,string oldPublish,string publish)
+    {
+        var root=Directory.CreateTempSubdirectory("ZuiUpgrade-");
+        try
+        {
+            var home=Directory.CreateDirectory(Path.Combine(root.FullName,"Service")).FullName;
+            var stage=Path.Combine(home,".client");
+            var target=Directory.CreateDirectory(Path.Combine(root.FullName,"Приложение")).FullName;
+            var exe=Path.Combine(target,"ZapretUI.exe");
+            var manifest=Path.Combine(home,"client-files.txt");
+            File.WriteAllText(Path.Combine(home,"client-location.txt"),target);
+            void Stage(string source)
+            {
+                if(Directory.Exists(stage)) Directory.Delete(stage,true);
+                foreach(var file in Directory.GetFiles(source,"*",SearchOption.AllDirectories))
+                {
+                    string rel=Path.GetRelativePath(source,file);
+                    if(rel is "ZapretUI.Launcher.exe" or "ZapretUI.Service.exe" || rel.EndsWith(".pdb")) continue;
+                    var dest=Path.Combine(stage,rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    File.Copy(file,dest);
+                }
+                File.WriteAllText(Path.Combine(stage,"Uninstall ZapretUI.lnk"),"test link");
+                ClientPackage.Inventory(home,target,pending:true);
+            }
+            void Deploy()
+            {
+                ClientPackage.Probe(home,target);
+                ClientPackage.Install(home,target,pending:true);
+                foreach(var name in new[]{"client-files.txt","client-core-history.txt"})
+                    File.Copy(Path.Combine(stage,name),Path.Combine(home,name),true);
+            }
+            string[] Snapshot()=>Directory.GetFiles(target,"*",SearchOption.AllDirectories)
+                .Select(x=>Path.GetRelativePath(target,x)+" "+Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(x))))
+                .Order().ToArray();
+            Stage(publish);
+            Deploy();
+            var clean=Snapshot();
+            Check(clean.Length>10,"full reference package");
+            ClientPackage.Remove(home,target);
+            Directory.CreateDirectory(target);
+            File.Copy(oldLauncher,exe);
+            Check(ClientPackage.IsLegacyLauncher(target),"real 1.0.55 launcher metadata");
+            Deploy();
+            Check(clean.SequenceEqual(Snapshot()),"1.0.55 launcher upgrade matches clean client");
+            ClientPackage.Remove(home,target);
+            Stage(oldPublish);
+            Deploy();
+            var before=Snapshot();
+            var inventory=File.ReadAllText(manifest);
+            Stage(publish);
+            using(var locked=new FileStream(exe,FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                try { Deploy(); Check(false,"locked executable"); }
+                catch(IOException){count++;}
+                catch(UnauthorizedAccessException){count++;}
+            }
+            Check(before.SequenceEqual(Snapshot()) && inventory==File.ReadAllText(manifest),"failed update restores files and inventory");
+            Deploy();
+            Check(clean.SequenceEqual(Snapshot()),"1.1.0 upgrade matches clean client");
+            Check(!Directory.Exists(Path.Combine(target,"core","v1.1.0")),"old runtime removed");
+            Deploy();
+            Check(clean.SequenceEqual(Snapshot()),"repair is idempotent");
+            Console.WriteLine($"{clean.Length} client files matched by path and SHA-256");
+        }
+        finally {root.Delete(true);}
+    }
+
     private static void CheckShutdown()
     {
         string home=AppContext.BaseDirectory;
@@ -147,6 +217,12 @@ internal class BrokerChecks
             await BrokerProtocol.Send(connection,new BrokerRequest(Operation.Status),default);
             var response=await BrokerProtocol.Read<BrokerReply>(connection,default);
             if(response.Pid!=Environment.ProcessId) throw new IOException();
+            return;
+        }
+        if(args is ["--layout", var oldLauncher, var oldPublish, var publish])
+        {
+            CheckUpgrade(oldLauncher,oldPublish,publish);
+            Console.WriteLine($"PASS {count} deployment checks");
             return;
         }
         CheckShutdown();

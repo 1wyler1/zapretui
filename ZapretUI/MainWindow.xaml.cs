@@ -729,11 +729,15 @@ public partial class MainWindow : Window
     private void DomainsBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!_suppressDomainsDirty)
+        {
             _domainsDirty = true;
+            DomainResult.Visibility=Visibility.Collapsed;
+        }
     }
 
     private void DomainQuickInput_TextChanged(object sender, TextChangedEventArgs e)
     {
+        DomainResult.Visibility=Visibility.Collapsed;
         DomainQuickPlaceholder.Visibility = string.IsNullOrEmpty(DomainQuickInput.Text)
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -893,24 +897,54 @@ public partial class MainWindow : Window
         return result;
     }
 
-    private static string? NormalizeDomain(string? input)
+    private static string? NormalizeDomain(string? input) => DomainRules.Normalize(input);
+
+    private async void CheckDomain_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(input)) return null;
-
-        string s = input.Trim().ToLowerInvariant();
-        if (s.Any(char.IsWhiteSpace)) return null;
-        if (!s.Contains("://", StringComparison.Ordinal)) s = "https://" + s;
-        if (!Uri.TryCreate(s, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
-            || uri.UserInfo.Length != 0 || uri.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4))
-            return null;
-        try { s = uri.IdnHost; }
-        catch (UriFormatException) { return null; }
-
-        if (s.StartsWith("www.", StringComparison.Ordinal))
-            s = s[4..];
-
-        s = s.Trim('.');
-        return s.Contains('.') ? s : null;
+        bool en=UiText.English;
+        string? host=DomainRules.Normalize(DomainQuickInput.Text,keepWww:true)?.TrimStart('^');
+        string input=DomainQuickInput.Text;
+        DomainResult.Visibility=Visibility.Visible;
+        if(host==null || System.Net.IPAddress.TryParse(host,out _))
+        {
+            DomainResult.Text=en ? "Enter a domain or a website URL." : "Укажите домен или ссылку на сайт.";
+            return;
+        }
+        if(_domainsDirty || _isBenchmarking)
+        {
+            DomainResult.Text=en ? "Save changes and wait for the strategy test to finish." :
+                "Сохраните изменения и дождитесь окончания проверки стратегий.";
+            return;
+        }
+        CheckDomain.IsEnabled=false;
+        try
+        {
+            var pid=_runner.CurrentPid;
+            var vpn=_tunnel is { Running:true } ? _vpnDomains : Array.Empty<string>();
+            var match=DomainRules.Match(host,UserIncludePath,UserExcludePath,_runner.ListsDir,vpn);
+            if(match.Vpn)
+            {
+                DomainResult.Text=host+" · "+(en ? "VPN rule active. Direct test skipped." :
+                    "Есть правило VPN. Прямое подключение не проверялось.");
+                return;
+            }
+            string prefix=host+" · "+match.Label(en)+" · "+(pid==null ?
+                (en ? "Strategy off" : "Стратегия выключена") : HealthCheck.Code(_activeStrategy?.ShortCode));
+            DomainResult.Text=prefix+" · DNS…";
+            var result=await HealthCheck.ProbeDomain(host,_releaseLifetime.Token);
+            if(_exiting || input!=DomainQuickInput.Text) return;
+            if(pid!=_runner.CurrentPid || _domainsDirty || _isBenchmarking)
+            {
+                DomainResult.Text=en ? "Settings changed. Repeat the test." : "Настройки изменились. Повторите проверку.";
+                return;
+            }
+            DomainResult.Text=prefix+"\n"+result.Detail+(result.Level!=HealthLevel.Ok ? "" :
+                en ? "\nTLS connected. Page loading was not tested. Compare browser DNS, VPN and extensions." :
+                     "\nTLS работает. Страницу не загружали. Сравните DNS, VPN и расширения браузеров.");
+        }
+        catch(OperationCanceledException) { DomainResult.Visibility=Visibility.Collapsed; }
+        catch(Exception) { DomainResult.Text=en ? "Could not check domain rules." : "Не удалось проверить правила домена."; }
+        finally { CheckDomain.IsEnabled=true; }
     }
 
     private void OnLogReceived(string line) => AppendLog(line);

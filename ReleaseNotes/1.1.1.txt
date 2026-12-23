@@ -1,0 +1,22 @@
+Установка и запуск
+
+• При обновлении с 1.0.55 установщик ищет прежний файл запуска в сохранённой папке и устанавливает туда полный комплект клиента. Для запуска с рабочего стола файлы размещаются в подпапке ZapretUI. Служба остаётся в защищённой папке.
+• Установщик сверяет файлы клиента после копирования. Неизменённые файлы прежнего ядра удаляются по списку предыдущей установки.
+• Если Проводник повторно запускает ZapretUI с правами администратора, приложение пробует запуститься с ограниченными правами.
+
+Домены
+
+• Введите домен или ссылку и нажмите «Проверить». ZapretUI покажет совпадения с общими правилами, исключениями и активным VPN. Для прямого подключения проверяются DNS, TCP и TLS. Настройки браузера могут отличаться.
+• При редактировании списков сохраняется префикс ^ для точного совпадения домена.
+
+English
+Installation and startup
+
+• When upgrading from 1.0.55, Setup looks for the launcher in the saved folder and installs the full client there. Desktop launches use a ZapretUI subfolder for client files. The service stays in its protected directory.
+• Setup verifies deployed files and cleans up unchanged runtime files tracked by the previous installation.
+• If Explorer relaunches ZapretUI with administrator rights, the app retries with restricted privileges.
+
+Domains
+
+• Enter a domain or URL and click Check to see matching general rules, exclusions and active VPN routes. Direct tests cover DNS, TCP and TLS. Browser settings may differ.
+• Editing lists preserves the ^ prefix for exact domain matches.

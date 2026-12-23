@@ -1257,6 +1257,7 @@
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Content="{ui:Loc '+  Исключить'}" Margin="8,0,0,0" Click="QuickAddExclude_Click"/>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Foreground="{DynamicResource ThemeHighlight}" Content="{ui:Loc '+  В обход'}" Click="QuickAddInclude_Click"/>
+                                        <Button x:Name="CheckDomain" DockPanel.Dock="Right" Style="{StaticResource Action}" Content="{ui:Loc 'Проверить'}" Margin="0,0,8,0" Click="CheckDomain_Click"/>
                                         <Grid>
                                             <TextBlock x:Name="DomainQuickPlaceholder" Text="{ui:Loc 'Домен или ссылка, например, rutracker.org'}" Margin="10,0" FontSize="14" Foreground="#93A4B5" VerticalAlignment="Center" IsHitTestVisible="False"/>
                                             <TextBox x:Name="DomainQuickInput" Style="{StaticResource Editor}" Padding="8,0" VerticalScrollBarVisibility="Disabled" FontFamily="Segoe UI" FontSize="14"
@@ -1265,6 +1266,7 @@
                                     </DockPanel>
                                 </Border>
                             </Grid>
+                            <TextBlock x:Name="DomainResult" DockPanel.Dock="Top" Visibility="Collapsed" TextWrapping="Wrap" Margin="3,0,3,12" FontSize="13" Foreground="{DynamicResource ThemeHighlight}"/>
                             <Grid x:Name="DomainLists">
                                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <Rectangle Style="{StaticResource PanelShadow}" Grid.Column="0"/>

@@ -32,31 +32,16 @@ internal static partial class HealthCheck
     internal static HealthItem DomainLists(string include, string exclude, string[]? activeVpn = null,
         string? builtInExclude = null)
     {
-        static HashSet<string> Read(string? path) => File.Exists(path)
-            ? File.ReadLines(path).Select(x => x.Split('#',2)[0].Trim().TrimEnd('.'))
-                .Where(x => x.Length > 0 && x[0] is not ('!' or ';' or '/'))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
-        static bool Matches(string name, HashSet<string> rules)
-        {
-            if (rules.Contains("^" + name)) return true;
-            while (true)
-            {
-                if (rules.Contains(name)) return true;
-                int dot = name.IndexOf('.');
-                if (dot < 0) return false;
-                name = name[(dot + 1)..];
-            }
-        }
-        var a = Read(include);
-        var b = Read(exclude);
-        var system = Read(builtInExclude);
+        var a = DomainRules.Read(include);
+        var b = DomainRules.Read(exclude);
+        var system = DomainRules.Read(builtInExclude);
         var vpn = new HashSet<string>(activeVpn ?? [], StringComparer.OrdinalIgnoreCase);
         int overlap = 0, routed = 0;
         foreach (var entry in a)
         {
             string host = entry.TrimStart('^');
-            if (Matches(host,b) || Matches(host,system)) overlap++;
-            if (Matches(host,vpn)) routed++;
+            if (DomainRules.Matches(host,b) || DomainRules.Matches(host,system)) overlap++;
+            if (DomainRules.Matches(host,vpn)) routed++;
         }
         string text = L($"Обходить · {a.Count} / Исключения · {b.Count}", $"Bypass · {a.Count} / Exclusions · {b.Count}");
         if (overlap > 0) text += L($". Подпадают под исключения · {overlap}. Проверьте также родительские и встроенные домены.",
@@ -171,7 +156,10 @@ internal static partial class HealthCheck
         catch(Exception) when(!ct.IsCancellationRequested) { return Unavailable(host); }
     }
 
-    private static async Task<HealthItem> ConnectHost(string host,string? expected,CancellationToken ct)
+    internal static Task<HealthItem> ProbeDomain(string host,CancellationToken ct) =>
+        ConnectHost(host,null,ct,publicOnly:true);
+
+    private static async Task<HealthItem> ConnectHost(string host,string? expected,CancellationToken ct,bool publicOnly=false)
     {
         using var client=new TcpClient(Socket.OSSupportsIPv6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork);
         if(Socket.OSSupportsIPv6) client.Client.DualMode=true;
@@ -181,11 +169,11 @@ internal static partial class HealthCheck
                 using var tls=new SslStream(client.GetStream());
                 await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions{TargetHost=host},t);
                 return tls.SslProtocol;
-            },ct);
+            },ct,publicOnly);
     }
 
     internal static async Task<HealthItem> Measure(string host,string? expected,Func<CancellationToken,Task<IPAddress[]>> resolve,
-        Func<IPAddress[],CancellationToken,Task> connect,Func<CancellationToken,Task<SslProtocols>> handshake,CancellationToken ct)
+        Func<IPAddress[],CancellationToken,Task> connect,Func<CancellationToken,Task<SslProtocols>> handshake,CancellationToken ct,bool publicOnly=false)
     {
         ct.ThrowIfCancellationRequested();
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -197,6 +185,9 @@ internal static partial class HealthCheck
             var addresses=await resolve(limit.Token);
             if(addresses.Length==0) throw new SocketException((int)SocketError.HostNotFound);
             detail=$"DNS {watch.ElapsedMilliseconds} ms · ";
+            if(publicOnly && addresses.Any(ip=>!VideoRelay.PublicAddress(ip)))
+                return new(host,detail+L("DNS вернул непубличный адрес. Прямая проверка пропущена. Проверьте VPN и DNS.",
+                    "DNS returned a non-public address. Direct test skipped. Check VPN and DNS."),Warn);
             if(expected!=null && addresses.Any(a=>!a.Equals(IPAddress.Parse(expected))))
                 return new(host,detail+L("Маршрут AI Services изменён. Переподключите сервис.","AI Services route changed. Reconnect it."),Warn);
             if(expected==null && addresses.All(a=>IPAddress.IsLoopback(a) || a.Equals(IPAddress.Any) || a.Equals(IPAddress.IPv6Any)))

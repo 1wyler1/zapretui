@@ -2,7 +2,7 @@
 AppId={{8F4E2C91-3B7A-4D62-9A15-7C8E4F12B603}
 AppName=ZapretUI
 #ifndef ReleaseVersion
-#define ReleaseVersion "1.1.0"
+#define ReleaseVersion "1.1.1"
 #endif
 AppVersion={#ReleaseVersion}
 AppPublisher=1wyler1
@@ -151,21 +151,58 @@ begin
   Result := not SameFolder(ClientFolder, ProtectedFolder);
 end;
 
+// 1.0.55 kept the user's launcher separate from the registered service.
+// Inspect metadata only. Never execute anything from this directory as admin.
+function SavedClient: String;
+var Choice, Candidate, Helper: String;
+    Code: Integer;
+begin
+  Result := GetPreviousData('ClientFolder','');
+  if (PreviousFolder = '') or not SameFolder(PreviousFolder,ProtectedFolder) then begin
+    if Result = '' then Result := PreviousFolder;
+    Exit;
+  end;
+  if (Result <> '') and not SameFolder(Result, ProtectedFolder) then Exit;
+  Choice := GetPreviousData('LauncherChoice','');
+  if Choice = '1' then Candidate := Trim(GetPreviousData('LauncherFolder',''))
+  else if (Choice = '0') or ((Choice = '') and (RegisteredVersion = '1.0.55')) then
+    Candidate := ExpandConstant('{userdesktop}')
+  else Exit;
+  Candidate := RemoveBackslashUnlessRoot(Candidate);
+  if (Length(Candidate)<4) or (Copy(Candidate,2,2)<>':\') or (Pos('"',Candidate)<>0)
+      or SameFolder(Candidate,ProtectedFolder) then Exit;
+  Helper := ExpandConstant('{tmp}\ZapretUI.Service.exe');
+  if Exec(Helper,'--legacy-launcher "' + Candidate + '"',ExpandConstant('{sys}'),
+          SW_HIDE,ewWaitUntilTerminated,Code) and (Code = 0) then begin
+    // Keep the old desktop launcher pointing to the registered app.
+    // Never scatter the DLLs and engine across the desktop itself.
+    if SameFolder(Candidate,ExpandConstant('{userdesktop}')) then
+      Result := AddBackslash(Candidate) + 'ZapretUI'
+    else
+      Result := Candidate;
+    Log('ZapretUI legacy launcher detected');
+  end;
+end;
+
 procedure InitializeWizard;
 var Probe, Selected, Requested: String;
 begin
   ReadRegistration;
   Requested := RemoveBackslashUnlessRoot(WizardForm.DirEdit.Text);
   ExtractProbe;
+  ExtractTemporaryFile('ZapretUI.Service.exe');
   Probe := ExpandConstant('{tmp}\ZapretUI.exe');
   if (PreviousFolder <> '') and FileExists(PreviousFolder + '\ZapretUI.exe') and
      SafeTarget(Probe, PreviousFolder) then
     ProtectedFolder := PreviousFolder
   else
     ProtectedFolder := NewInstallFolder;
-  Selected := GetPreviousData('ClientFolder',PreviousFolder);
+  Selected := SavedClient;
   if (Selected = '') then Selected := ProtectedFolder;
-  if not SameFolder(Requested,ExpandConstant('{autopf}\ZapretUI')) then Selected := Requested;
+  // Legacy updaters supply /DIR for the protected host, even for external installs.
+  if not SameFolder(Requested,ExpandConstant('{autopf}\ZapretUI')) and
+     not ((ExpandConstant('{param:ZAPRETUPDATE|0}') = '1') and
+          SameFolder(Requested,PreviousFolder)) then Selected := Requested;
   // /DIR from an earlier updater is a client choice, never the service location.
   if ProtectedFolder <> '' then WizardForm.DirEdit.Text := ProtectedFolder;
   ClientDir := CreateInputDirPage(wpSelectDir, 'Папка установки ZapretUI',
@@ -230,7 +267,12 @@ begin
         Log(Format('ZapretUI client deployment failed (%d)',[Code]));
         Exit;
       end;
+      // Publish the new inventory only after client verification and rollback handling.
+      if not FileCopy(Home+'\.client\client-core-history.txt',Home+'\client-core-history.txt',False) then Exit;
+      if not FileCopy(Home+'\.client\client-files.txt',Home+'\client-files.txt',False) then Exit;
     finally
+      DeleteFile(Home+'\.client\client-files.txt');
+      DeleteFile(Home+'\.client\client-core-history.txt');
       DeleteFile(Home+'\.client\Uninstall ZapretUI.lnk');
       DeleteFile(Home+'\.client\upgrade-from.txt');
       DeleteFile(Home+'\.client\previous-install.txt');
@@ -259,10 +301,9 @@ begin
       ExpandConstant('{autopf}') + ' и повторите установку.';
     Exit;
   end;
-  ExtractTemporaryFile('ZapretUI.Service.exe');
   if ExternalClient then begin
-    if ExecAsOriginalUser(ExpandConstant('{tmp}\ZapretUI.Service.exe'),'--probe-client "' + ClientFolder + '"',
-       ExpandConstant('{sys}'),SW_HIDE,ewWaitUntilTerminated,Code) and (Code <> 0) then begin
+    if not ExecAsOriginalUser(ExpandConstant('{tmp}\ZapretUI.Service.exe'),'--probe-client "' + ClientFolder + '"',
+       ExpandConstant('{sys}'),SW_HIDE,ewWaitUntilTerminated,Code) or (Code <> 0) then begin
       Result := 'Не удалось записать файлы в выбранную папку или в ней уже есть другой ZapretUI.exe. Выберите отдельную папку с правом записи.';
       Exit;
     end;

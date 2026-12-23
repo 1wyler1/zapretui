@@ -75,6 +75,15 @@ internal static class UpdateChecks
             check(ReleaseHistory.Previous("1.1.0|"+old+".0",oneTen)==old,"read upgrade marker from "+old);
         }
         check(GitHubUpdates.Verify(sixtyManifest,oneTen,pub)==null,"1.1.0 never offers 1.0.60");
+        var patch = new Version(1,1,1);
+        var patchBytes=JsonSerializer.SerializeToUtf8Bytes(r with { Version="1.1.1" });
+        var patchManifest=JsonSerializer.SerializeToUtf8Bytes(new { Data=patchBytes,Signature=key.SignData(patchBytes,HashAlgorithmName.SHA256) });
+        foreach(var old in new[]{ new Version(1,0,45),new Version(1,0,55),sixty,oneTen })
+        {
+            check(GitHubUpdates.Verify(patchManifest,old,pub)?.Version=="1.1.1","direct update from "+old);
+            check(ReleaseHistory.Previous("1.1.1|"+old,patch)==old,"1.1.1 upgrade marker "+old);
+        }
+        check(GitHubUpdates.Verify(patchManifest,patch,pub)==null,"no repeated 1.1.1");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}
