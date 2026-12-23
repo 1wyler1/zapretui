@@ -85,7 +85,7 @@ public partial class MainWindow : Window
 
         _settings = settings;
         _customSites=VpnSites.Selected(_settings);
-        VpnSiteInput.TextChanged += (_, _) => UpdateVpnSaveLabel();
+        VpnSiteInput.TextChanged += (_, _) => { UpdateVpnSaveLabel(); ShowVpnSiteHint(); };
         RefreshVpnSiteAction();
         string[] art = ["gemini-color", "openai", "claude-color", "aistudio"];
         for (int i = 0; i < AiServices.Sites.Length; i++)
@@ -1624,7 +1624,12 @@ public partial class MainWindow : Window
             UpdateAi();
             AiMessage(UiText.Get("Запускаю локальный VPN…"));
             if (_routing == null) RecoverAiRoute();
-            BrokerClient.ClearDesktop();
+            var domains = AiServices.DomainsFor(sites);
+            if (AiDesktop.Selected(domains))
+            {
+                tunnel.Step = AiTunnel.StartupStep.Service;
+                BrokerClient.ClearDesktop();
+            }
             tunnel.RouteSeen += domain => Dispatcher.InvokeAsync(() =>
             {
                 if (_tunnel != tunnel) return;
@@ -1636,8 +1641,7 @@ public partial class MainWindow : Window
                 DisconnectAi();
                 AiMessage(UiText.Get("Ядро VPN завершило работу. Проверьте ключ и транспорт."), true);
             });
-            var domains = AiServices.DomainsFor(sites);
-            var routes=domains.Union(_customSites,StringComparer.OrdinalIgnoreCase).ToArray();
+            var routes=VpnSites.Routes(domains,_customSites);
             await tunnel.StartAsync(_profile!, routes, () => EnableVpnRoutes(routes), cancel.Token, domains);
             cancel.Token.ThrowIfCancellationRequested();
             if (sites.Contains(AiServices.Sites[0]))
@@ -1652,9 +1656,9 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             if (_tunnel != tunnel) return;
+            string message = AiTunnel.Failure(tunnel?.Step ?? AiTunnel.StartupStep.Core,ex,UiText.English);
             DisconnectAi();
-            AiMessage(ex is AiServices.ConfigError ? ex.Message : ex is OperationCanceledException
-                ? UiText.Get("Запуск прерван.") : UiText.Get("Не удалось запустить ядро или применить прокси Windows. Проверьте настройки."), true);
+            AiMessage(message, true);
         }
         finally { if (_aiTask == cancel) { _aiTask = null; UpdateAi(); } }
     }

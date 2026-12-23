@@ -1,0 +1,31 @@
+Twitch
+
+• Исправили зависание трансляций на некоторых стратегиях, включая Adaptive. Страница канала открывалась, но плеер мог бесконечно показывать загрузку.
+• Теперь достаточно добавить twitch.tv или ссылку вида https://www.twitch.tv/канал в «AI Services → Сайты через VPN». ZapretUI автоматически направит через VPN запросы плеера, плейлисты и видео.
+• Если twitch.tv уже в списке, повторно добавлять его не нужно. После подключения VPN обновите вкладку с трансляцией.
+
+AI Services
+
+• Исправили запуск Xray, когда Windows открывала ZapretUI от имени администратора, а приложение переходило к обычным правам. Исправление работает и при запуске в трей.
+• Для подключения своих сайтов, Claude и AI Studio больше не требуется предварительная очистка маршрутов приложений через службу Windows.
+
+Диагностика
+
+• При сбое AI Services в журнале теперь виден этап подключения и, если он доступен, код ошибки Windows. По нему проще отличить отказ запуска Xray от проблем с DNS или системным прокси.
+
+English
+
+Twitch
+
+• Fixed an issue where a channel page opened but the stream kept buffering on some strategies, including Adaptive.
+• Add twitch.tv or a channel URL such as https://www.twitch.tv/channel under AI Services → VPN sites. ZapretUI now routes player requests, playlists and video through the VPN automatically.
+• If you already added twitch.tv, keep your existing entry. Reload the stream after connecting the VPN.
+
+AI Services
+
+• Fixed Xray startup when ZapretUI was launched as administrator and switched to standard user permissions. This also covers launching to the system tray.
+• Connecting custom sites, Claude or AI Studio no longer requires the Windows service to clear desktop routes first.
+
+Diagnostics
+
+• When AI Services fails to connect, the log now shows the stage and the Windows error code when available. This helps distinguish Xray startup failures from DNS or system proxy issues.

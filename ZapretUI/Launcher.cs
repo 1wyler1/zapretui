@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ZapretUI Launcher")]
 [assembly: AssemblyCompany("1wyler1")]
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
 
 internal static class Launcher
 {

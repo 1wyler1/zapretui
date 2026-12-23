@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
@@ -24,6 +25,36 @@ internal static class StandardUser
     private static extern bool SetTokenInformation(SafeAccessTokenHandle token, int infoClass,
         ref SidAttributes label, int length);
 
+    [DllImport("advapi32.dll",EntryPoint="SetTokenInformation",ExactSpelling=true,SetLastError=true)]
+    private static extern bool SetDefaultDacl(SafeAccessTokenHandle token,int infoClass,
+        ref IntPtr acl,int length);
+
+    // A filtered token can inherit an Administrators-only default ACL. CreatePipe
+    // then cannot open the second end of the child's own stdin/stdout pipes.
+    internal static byte[] ObjectAcl(SecurityIdentifier user)
+    {
+        const int GenericAll = 0x10000000;
+        var acl = new RawAcl(GenericAcl.AclRevision,2);
+        foreach (var sid in new[] {user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null)})
+            acl.InsertAce(acl.Count,new CommonAce(AceFlags.None,AceQualifier.AccessAllowed,GenericAll,sid,false,null));
+        var bytes = new byte[acl.BinaryLength];
+        acl.GetBinaryForm(bytes,0);
+        return bytes;
+    }
+
+    private static void ConfigureObjectAccess(SafeAccessTokenHandle limited,SecurityIdentifier user)
+    {
+        const int TokenDefaultDacl=6;
+        var pin=GCHandle.Alloc(ObjectAcl(user),GCHandleType.Pinned);
+        try
+        {
+            var pointer=pin.AddrOfPinnedObject();
+            if(!SetDefaultDacl(limited,TokenDefaultDacl,ref pointer,IntPtr.Size))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        finally { pin.Free(); }
+    }
+
     internal static SafeAccessTokenHandle LimitedToken(WindowsIdentity caller)
     {
         const uint DisableMaxPrivilege=1, LuaToken=4, Integrity=0x20;
@@ -39,13 +70,17 @@ internal static class StandardUser
             if(!CreateRestrictedToken(caller.AccessToken,DisableMaxPrivilege|LuaToken,1,ref sid,
                 0,IntPtr.Zero,0,IntPtr.Zero,out var limited))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
-            medium.GetBinaryForm(bytes,0);
-            sid.Attributes=Integrity;
-            if(SetTokenInformation(limited,TokenIntegrityLevel,ref sid,
-                Marshal.SizeOf<SidAttributes>()+medium.BinaryLength)) return limited;
-            int error=Marshal.GetLastWin32Error();
-            limited.Dispose();
-            throw new Win32Exception(error);
+            try
+            {
+                medium.GetBinaryForm(bytes,0);
+                sid.Attributes=Integrity;
+                if(!SetTokenInformation(limited,TokenIntegrityLevel,ref sid,
+                    Marshal.SizeOf<SidAttributes>()+medium.BinaryLength))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                ConfigureObjectAccess(limited,caller.User ?? throw new UnauthorizedAccessException());
+                return limited;
+            }
+            catch { limited.Dispose(); throw; }
         }
         finally { pin.Free(); }
     }

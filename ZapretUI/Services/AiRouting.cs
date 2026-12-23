@@ -242,7 +242,7 @@ internal sealed class AiRouting : IDisposable
         {
             var list = List(pin.AddrOfPinnedObject());
             int size = list.Size;
-            if (!Query(0,75,ref list,ref size)) throw new IOException();
+            if (!Query(0,75,ref list,ref size)) throw new IOException("WinINet query", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
             return ((int)items[0].Value, Marshal.PtrToStringUni(items[1].Value) ?? "");
         }
         finally { if (items[1].Value != 0) GlobalFree(items[1].Value); pin.Free(); }
@@ -259,7 +259,7 @@ internal sealed class AiRouting : IDisposable
         try
         {
             var list = List(pin.AddrOfPinnedObject());
-            if (!Apply(0,75,ref list,list.Size)) throw new IOException();
+            if (!Apply(0,75,ref list,list.Size)) throw new IOException("WinINet apply", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
             Notify(0,39,0,0);
             Notify(0,37,0,0);
             Broadcast(0xffff, 0x001A, 0, @"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 2, 100, out _);

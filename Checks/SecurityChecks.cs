@@ -3,12 +3,35 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Security.AccessControl;
+using System.Security.Principal;
 using ZapretUI.Services;
 
 internal static class SecurityChecks
 {
     internal static async Task Run(Action<bool,string> check, Action<Action,string> reject, string[] args)
     {
+        var sid = new SecurityIdentifier("S-1-5-21-101-102-103-1001");
+        var acl = new RawAcl(StandardUser.ObjectAcl(sid),0);
+        check(acl.Count == 2 && acl[0] is CommonAce user && user.SecurityIdentifier == sid &&
+            acl[1] is CommonAce system && system.SecurityIdentifier.IsWellKnown(WellKnownSidType.LocalSystemSid),
+            "limited child default ACL contains only the same user and SYSTEM");
+        for (int i=0; i<acl.Count; i++)
+            check(acl[i] is CommonAce { AceQualifier: AceQualifier.AccessAllowed, AccessMask: 0x10000000, AceFlags: AceFlags.None },
+                "limited user can create both ends of child pipes");
+        var cause=new IOException("do not log server.example",new System.ComponentModel.Win32Exception(5));
+        var events=new SupportEvents();
+        foreach (var step in Enum.GetValues<AiTunnel.StartupStep>())
+        {
+            var ru=AiTunnel.Failure(step,cause,false);
+            var en=AiTunnel.Failure(step,cause,true);
+            check(ru!=en && ru.Contains("Win32 5") && en.Contains("Win32 5") &&
+                !ru.Contains("server.example") && !en.Contains("server.example"),"private localized startup errors "+step);
+            events.Observe(ru);
+        }
+        check(events.Snapshot().Detail.Contains("AI_LAUNCH_DENIED") && events.Snapshot().Detail.Contains("AI_SERVICE"),
+            "support report distinguishes child process and broker failures");
+        var desktop=AiTunnel.Failure(AiTunnel.StartupStep.Desktop,new AiServices.ConfigError("hosts",cause),false);
+        check(desktop=="[AI_DESKTOP · Win32 5] hosts","desktop route error retains the code without private details");
         foreach (var host in new[]{"127.0.0.1","::1","::ffff:127.0.0.1","10.0.0.1","192.168.1.1","169.254.169.254",
             "198.19.0.2","2001:db8::1","2002:abcd::1","2001::1","fc00::1","0.0.0.0"})
         {
@@ -137,6 +160,10 @@ internal static class SecurityChecks
         {
             string core=ZapretRunner.RuntimePath(AppContext.BaseDirectory);
             using (RuntimeIntegrity.Verify(core,true)) check(true,"runtime hash");
+            var exclusions = DomainRules.Read(Path.Combine(core,"lists","list-exclude.txt"));
+            foreach (var host in VpnSites.TwitchPlayback)
+                check(DomainRules.Matches(host,exclusions),"Twitch playback excluded in deployed core "+host);
+            check(!DomainRules.Matches("other.live-video.net",exclusions),"shared streaming domains remain scoped");
             string sample = Path.Combine(core,"lua","blobs.lua");
             // Only the disposable test copy can have a test marker.
             if (File.Exists(Path.Combine(AppContext.BaseDirectory,"fixture-only.marker")))

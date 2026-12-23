@@ -106,6 +106,24 @@ void Reject(Action action,string test)
     var mixedVpn=AiServices.Config(profile,[..mix,"example.org"],10801,10802,mix);
     Check(mixedVpn.Contains("domain:example.org") && mixedVpn.Contains("dokodemo-door"),"AI plus custom");
     Check(AiTunnel.ObservedRoute("test accepted //example.org:443 [local -> vpn]",mix)==null,"custom routes not logged");
+    foreach (string input in new[]{"twitch.tv","https://WWW.TWITCH.TV/test?x=private","twitch.tv\nTTvnw.net"})
+    {
+        Check(VpnSites.TryParse(input,out var sites,out _),"parse Twitch "+input);
+        var twitchRoutes=VpnSites.Routes(mix,sites);
+        var pac=AiRouting.Script(twitchRoutes,10201,10202);
+        var tunnel=AiServices.Config(profile,twitchRoutes,10201,10203,mix);
+        var match=twitchRoutes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Check(match.Count==twitchRoutes.Length && mix.All(match.Contains) && !pac.Contains("private"),"VPN routes unique and preserve AI");
+        foreach(var host in new[]{"usher.ttvnw.net","eun11.playlist.ttvnw.net","test.j.cloudfront.hls.ttvnw.net",
+            "www.twitch.tv","gql.twitch.tv","k.twitchcdn.net","static-cdn.jtvnw.net","test.rufio.hls.live-video.net"})
+            Check(DomainRules.Matches(host,match),"VPN covers stream "+host);
+        foreach(var suffix in VpnSites.TwitchPlayback)
+            Check(pac.Contains($"\"{suffix}\"") && tunnel.Contains($"\"domain:{suffix}\""),"same PAC and Xray rules "+suffix);
+        foreach(var other in new[]{"nottwitch.tv","elsewhere.live-video.net","ttvnw.net.example.org","test.cloudfront.net","twitch.tv.invalid"})
+            Check(!DomainRules.Matches(other,match),"unrelated domains unchanged "+other);
+    }
+    Check(VpnSites.Routes([],["clips.twitch.tv"]).SequenceEqual(["clips.twitch.tv"]) &&
+        VpnSites.Routes([],[]).Length==0,"narrow selection and removing Twitch do not leave routes");
 }
 // Diagnostics use synthetic state. A report must never contain arbitrary proxy URLs or paths.
 {

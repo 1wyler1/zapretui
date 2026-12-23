@@ -84,6 +84,16 @@ internal static class UpdateChecks
             check(ReleaseHistory.Previous("1.1.1|"+old,patch)==old,"1.1.1 upgrade marker "+old);
         }
         check(GitHubUpdates.Verify(patchManifest,patch,pub)==null,"no repeated 1.1.1");
+        var twitchVersion=new Version(1,1,2);
+        var twitchData=JsonSerializer.SerializeToUtf8Bytes(r with { Version="1.1.2" });
+        var twitchManifest=JsonSerializer.SerializeToUtf8Bytes(new {Data=twitchData,Signature=key.SignData(twitchData,HashAlgorithmName.SHA256)});
+        foreach(var old in new[]{current,latest,five,next,sixty,oneTen,patch})
+        {
+            check(GitHubUpdates.Verify(twitchManifest,old,pub)?.Version=="1.1.2","update to 1.1.2 from "+old);
+            check(ReleaseHistory.Previous("1.1.2|"+old+".0",twitchVersion)==old,"1.1.2 upgrade marker "+old);
+        }
+        check(GitHubUpdates.Verify(twitchManifest,twitchVersion,pub)==null,"no repeated 1.1.2");
+        check(GitHubUpdates.Verify(patchManifest,twitchVersion,pub)==null,"no downgrade from 1.1.2");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}

@@ -1,5 +1,11 @@
 pusher.com
 twitch.tv
+ttvnw.net
+jtvnw.net
+twitchcdn.net
+hls.live-video.net
+global.poe.live-video.net
+prod.ivs-device-config.live-video.net
 steampowered.com
 steamcommunity.com
 steamusercontent.com

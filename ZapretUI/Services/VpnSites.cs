@@ -6,6 +6,21 @@ internal static class VpnSites
 {
     internal const int Limit = 100;
 
+    // A channel URL and the root site have the same playback dependencies.
+    // Keep the persisted list unchanged and never proxy all of CloudFront or Amazon IVS.
+    internal static readonly string[] TwitchPlayback =
+    [
+        "twitch.tv", "ttvnw.net", "jtvnw.net", "twitchcdn.net",
+        "hls.live-video.net", "global.poe.live-video.net", "prod.ivs-device-config.live-video.net"
+    ];
+
+    internal static bool IncludesTwitch(string[] custom) =>
+        custom.Contains("twitch.tv",StringComparer.OrdinalIgnoreCase) ||
+        custom.Contains("www.twitch.tv",StringComparer.OrdinalIgnoreCase);
+
+    internal static string[] Routes(string[] services,string[] custom) =>
+        services.Concat(custom).Concat(IncludesTwitch(custom) ? TwitchPlayback : [])
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     // Only persist host names. Discard paths, fragments, query strings and duplicates.
     internal static string? Host(string input)

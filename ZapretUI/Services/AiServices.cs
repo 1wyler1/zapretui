@@ -29,7 +29,7 @@ internal static class AiServices
             "alkalimakersuite-pa.googleapis.com", "proactivebackend-pa.googleapis.com"])
     ];
 
-    internal sealed class ConfigError(string message) : Exception(message);
+    internal sealed class ConfigError(string message, Exception? cause = null) : Exception(message,cause);
     internal sealed record Profile(string Protocol, object Outbound, bool Subscription = false);
 
     internal static Profile Parse(string input)

@@ -9,6 +9,14 @@ internal sealed class SupportEvents
     {
         bool Has(string value)=>line.Contains(value,StringComparison.OrdinalIgnoreCase);
         string? code =
+            Has("[AI_LAUNCH · Win32 5]") ? "AI_LAUNCH_DENIED" :
+            Has("[AI_LAUNCH") ? "AI_LAUNCH" :
+            Has("[AI_SERVICE") ? "AI_SERVICE" :
+            Has("[AI_ENDPOINT") ? "AI_ENDPOINT" :
+            Has("[AI_RECOVERY") ? "AI_RECOVERY" :
+            Has("[AI_PROXY") ? "AI_PROXY" :
+            Has("[AI_DESKTOP") ? "AI_DESKTOP" :
+            Has("[AI_CORE") ? "AI_CORE" :
             Has("AG_LS_PROXY") ? "AI_PROXY_OVERRIDE" :
             Has("[DNS]") ? "DNS_NOTICE" :
             Has("[TG-WS]") && (Has("прямой TCP") || Has("direct TCP") && !Has("timed out")) ? "TG_TCP_FALLBACK" :

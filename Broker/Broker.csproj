@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>ZapretUI.Service</AssemblyName>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Shared>../ZapretUI/Services</Shared>

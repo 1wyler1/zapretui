@@ -31,7 +31,16 @@ public partial class MainWindow
         VpnSiteInput.Focus();
         AiDetail.Foreground=TelemetryGray;
         UpdateVpnSaveLabel();
-        AiDetail.Text=UiText.Get("Чтобы удалить сайт, сотрите строку и сохраните список.");
+        ShowVpnSiteHint();
+    }
+
+    private void ShowVpnSiteHint()
+    {
+        AiDetail.Text=!VpnSites.TryParse(VpnSiteInput.Text,out var custom,out _) || !VpnSites.IncludesTwitch(custom)
+            ? UiText.Get("Чтобы удалить сайт, сотрите строку и сохраните список.")
+            : UiText.English
+            ? "For twitch.tv, the VPN also covers the player and stream servers. Remove the line to disable these routes."
+            : "Для twitch.tv через VPN также пойдут плеер и трансляции. Чтобы убрать эти маршруты, удалите строку и сохраните список.";
     }
 
     private async void SaveVpnSites_Click(object sender,RoutedEventArgs e)

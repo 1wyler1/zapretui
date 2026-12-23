@@ -10,6 +10,29 @@ namespace ZapretUI.Services;
 
 internal sealed class AiTunnel : IDisposable
 {
+    internal enum StartupStep { Recovery, Service, Core, Endpoint, Launch, Proxy, Desktop }
+    internal StartupStep Step { get; set; } = StartupStep.Recovery;
+
+    // Do not include arbitrary exception text: it can contain keys, endpoints or file paths.
+    internal static string Failure(StartupStep step, Exception error, bool english)
+    {
+        if (error is OperationCanceledException) return UiText.Get("Запуск прерван.");
+        string hint = error is AiServices.ConfigError ? error.Message : step switch
+        {
+            StartupStep.Recovery => english ? "Check access to the proxy backup in LocalAppData." : "Проверьте доступ к резервной копии прокси в LocalAppData.",
+            StartupStep.Service => english ? "Check the ZapretUI.Network service." : "Проверьте, запущена ли служба ZapretUI.Network.",
+            StartupStep.Core => english ? "Check access to core/ai/xray.exe and local ports." : "Проверьте доступ к core/ai/xray.exe и локальным портам.",
+            StartupStep.Endpoint => english ? "Check the VPN server address and DNS." : "Проверьте адрес VPN-сервера и DNS.",
+            StartupStep.Launch => english ? "Could not start Xray. Check Windows permissions." : "Не удалось запустить Xray. Проверьте права доступа в Windows.",
+            StartupStep.Proxy => english ? "Windows could not apply the proxy script." : "Не удалось применить сценарий прокси Windows.",
+            _ => english ? "Check desktop routing, hosts and DNS." : "Проверьте маршрут приложений, hosts и DNS."
+        };
+        var cause = error.GetBaseException();
+        string code = cause is System.ComponentModel.Win32Exception win ? $" · Win32 {win.NativeErrorCode}"
+            : cause is UnauthorizedAccessException ? " · Win32 5" : "";
+        return $"[AI_{step.ToString().ToUpperInvariant()}{code}] {hint}";
+    }
+
     private readonly JobObject _job = new();
     private Process? _process;
     private bool _desktop;
@@ -43,6 +66,7 @@ internal sealed class AiTunnel : IDisposable
 
     internal async Task StartCoreAsync(AiServices.Profile profile, string[] domains, CancellationToken ct, string[]? desktopDomains = null)
     {
+        Step = StartupStep.Core;
         if (domains.Length == 0) throw new AiServices.ConfigError(UiText.Get("Выберите хотя бы один сервис."));
         if (!File.Exists(Executable)) throw new AiServices.ConfigError(UiText.Get("В сборке нет core/ai/xray.exe. Пересоберите проект."));
         SafeFiles.Check(Executable);
@@ -61,6 +85,7 @@ internal sealed class AiTunnel : IDisposable
             check.Start();
             _checkPort = ((IPEndPoint)check.LocalEndpoint).Port;
             config = AiServices.Config(profile,domains,Port,_checkPort,desktopDomains);
+            Step = StartupStep.Endpoint;
             config = await NetworkPolicy.PinEndpoints(config,profile.Subscription,ct);
         }
         var info = new ProcessStartInfo(Executable,"run -c stdin:")
@@ -71,6 +96,7 @@ internal sealed class AiTunnel : IDisposable
             RedirectStandardError = true
         };
         ct.ThrowIfCancellationRequested();
+        Step = StartupStep.Launch;
         var child = _process = Process.Start(info) ?? throw new IOException();
         if (!_job.AddProcess(child.Handle)) throw new AiServices.ConfigError(UiText.Get("Windows не разрешила привязать ядро к приложению."));
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -109,9 +135,11 @@ internal sealed class AiTunnel : IDisposable
         await StartCoreAsync(profile, domains, ct, desktopDomains);
         ct.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposing, this);
+        Step = StartupStep.Proxy;
         enableRoutes();
         if (AiDesktop.Selected(desktopDomains))
         {
+            Step = StartupStep.Desktop;
             try
             {
                 _desktop = BrokerClient.ApplyDesktop(desktopDomains,_process!.Id);
@@ -121,7 +149,7 @@ internal sealed class AiTunnel : IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SocketException)
             {
-                throw new AiServices.ConfigError(UiText.Get("Не удалось применить маршрут приложения. Проверьте доступ к файлу hosts и DNS Windows."));
+                throw new AiServices.ConfigError(UiText.Get("Не удалось применить маршрут приложения. Проверьте доступ к файлу hosts и DNS Windows."),ex);
             }
         }
         _process!.Exited += (_,_) => { if (!_disposing) Exited?.Invoke(); };
