@@ -23,6 +23,7 @@ public partial class MainWindow : Window
 
     private List<StrategyItem> _strategies = [];
     private StrategyItem? _activeStrategy;
+    private StrategyItem? _adaptiveFallback;
     private CancellationTokenSource? _benchmarkCts;
     private long _sessionStartedAt;
     private bool _isLoaded;
@@ -223,6 +224,7 @@ public partial class MainWindow : Window
             return;
         }
         if (tab == RightTab.Ai) EnsureServersLoaded();
+        if (tab == RightTab.Strategies && _isLoaded && !_isBenchmarking) RefreshDnsStatus();
         bool changed = tab != _currentTab;
         _currentTab = tab;
         if (tab != RightTab.Ai) { VpnKey.Clear(); _pingTask?.Cancel(); _subscriptionTask?.Cancel(); }
@@ -296,6 +298,7 @@ public partial class MainWindow : Window
 
     private async void BenchmarkButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_dnsBusy) return;
         if (_isBenchmarking)
         {
             _benchmarkCts?.Cancel();
@@ -337,8 +340,13 @@ public partial class MainWindow : Window
         bool gameFilter = GameFilterCheck.IsChecked == true;
         bool tgBypass = _tgProxy.IsRunning;
         var results = new List<StrategyTestResult>();
+        DnsAdvice? dnsSummary = null;
         var standard = _strategies.Where(s => !s.IsPersonal).ToArray();
         StrategyTestResult? verified = null;
+        _adaptiveFallback = null;
+        string? fallbackNotice = null;
+        if (preferAdaptive)
+            AppendLog(UiText.Get("[Adaptive] Сначала проверяю стратегии по отдельности, затем соберу и проверю профиль A1."));
 
         AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ТЕСТ] Старт автоподбора по {standard.Length} стратегиям. Проверяем YouTube, превью YT, Discord, файлы Discord и X."));
 
@@ -354,7 +362,8 @@ public partial class MainWindow : Window
                 ct.ThrowIfCancellationRequested();
 
                 var strategy = standard[i];
-                StrategyCaption.Text = HeroTelemetryText.Text = UiText.Format($"ТЕСТ {i + 1}/{standard.Length} · {strategy.ShortCode}");
+                StrategyCaption.Text = HeroTelemetryText.Text = (preferAdaptive ? "Adaptive · " : "") +
+                    UiText.Format($"ТЕСТ {i + 1}/{standard.Length} · {strategy.ShortCode}");
                 strategy.BadgeText = UiText.Get("Проверка…");
                 strategy.BadgeBrush = Amber;
                 StrategyList.SelectedItem = strategy;
@@ -366,27 +375,23 @@ public partial class MainWindow : Window
                 ct.ThrowIfCancellationRequested();
 
                 ApplyResultToStrategy(res);
-                AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ТЕСТ] {strategy.LogName} -> {strategy.ScoreText} {(res.PassedCount > 0 ? $"({res.AvgLatencyMs} ms)" : "")}"));
+                AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ТЕСТ] {strategy.LogName} -> {strategy.ScoreHint ?? strategy.ScoreText} {(res.PassedCount > 0 ? $"({res.AvgLatencyMs} ms)" : "")}"));
             }
 
             ct.ThrowIfCancellationRequested();
-            if (StrategyTester.PickBest(results) is { } baseline &&
-                StrategyStore.Restore(StrategyTester.PlanFor(results), standard) is { } candidate)
+            dnsSummary = DnsAdvice.Evaluate(results, _tester.UsedBackupDns, _tester.SyntheticDns);
+            var selection = await AdaptiveSelection.VerifyAsync(results, preferAdaptive, async (candidate, retry, token) =>
             {
-                StrategyCaption.Text = UiText.Get("Adaptive · Проверяем сочетание правил для вашей сети");
+                StrategyCaption.Text = retry
+                    ? UiText.Get("Adaptive · Повторно проверяем все пять сервисов")
+                    : UiText.Get("Adaptive · Проверяем сочетание правил для вашей сети");
                 HeroTelemetryText.Text = UiText.Get("Проверка Adaptive");
-                AppendLog("[Adaptive] " + candidate.Description);
-                var check = await _tester.TestStrategyAsync(_runner, candidate, gameFilter, tgBypass, ct);
-                await Task.Run(_runner.Stop);
-                ct.ThrowIfCancellationRequested();
-                if (StrategyTester.PreservesCoverage(check, baseline))
-                {
-                    verified = check;
-                    results.Add(check);
-                    AppendLog(UiText.Format($"[Adaptive] Подтверждено {check.PassedCount}/{check.TotalCount}, {check.AvgLatencyMs} мс."));
-                }
-                else AppendLog(UiText.Get("[Adaptive] Не подтверждена доступность или стабильность сервисов."));
-            }
+                try { return await _tester.TestStrategyAsync(_runner, candidate, gameFilter, tgBypass, token); }
+                finally { await Task.Run(_runner.Stop); }
+            }, AppendLog, ct);
+            verified = selection.Verified;
+            string adaptiveFailure = selection.Reason;
+            if (verified != null) results.Add(verified);
 
             while (StrategyTester.PickBest(results) is { } fastest)
             {
@@ -413,6 +418,14 @@ public partial class MainWindow : Window
                             fastest.Strategy.BadgeText = UiText.Get("Лучшая");
                             fastest.Strategy.BadgeBrush = Accent;
                         }
+                        else if (verified == null)
+                        {
+                            _adaptiveFallback = best.Strategy;
+                            best.Strategy.BadgeText = UiText.Get("Резерв");
+                            best.Strategy.BadgeBrush = Amber;
+                            fallbackNotice = AdaptiveSelection.FallbackText(best.Strategy, adaptiveFailure);
+                            AppendLog("[Adaptive] " + fallbackNotice);
+                        }
                         StrategyList.SelectedItem = best.Strategy;
                         StrategyList.ScrollIntoView(best.Strategy);
                         committed = true;
@@ -425,7 +438,11 @@ public partial class MainWindow : Window
                 }
 
                 AppendLog(UiText.Format($"[ТЕСТ] Не удалось запустить {best.Strategy.ShortCode}. Проверяю следующий вариант."));
-                if (best.Strategy.IsPersonal) verified = null;
+                if (best.Strategy.IsPersonal)
+                {
+                    verified = null;
+                    adaptiveFailure = UiText.Get("Профиль A1 прошёл проверку, но не запустился.");
+                }
                 else ApplyResultToStrategy(best with { EngineCrashed = true, ErrorReason = _runner.LastError });
                 results.Remove(best);
                 await Task.Run(_runner.Stop);
@@ -474,8 +491,10 @@ public partial class MainWindow : Window
             _benchmarkCts?.Dispose();
             _benchmarkCts = null;
             SetBenchmarkUiState(false);
-            if (committed && preferAdaptive && verified == null)
-                StrategyCaption.Text += UiText.Get(" Не удалось включить Adaptive.");
+            if (!_exiting && !ct.IsCancellationRequested && dnsSummary != null)
+                ShowDnsAdvice(dnsSummary);
+            if (committed && fallbackNotice != null)
+                StrategyCaption.Text = fallbackNotice;
             UpdatePowerVisuals(_runner.IsRunning);
         }
     }
@@ -531,6 +550,16 @@ public partial class MainWindow : Window
 
     private void SetBenchmarkUiState(bool testing)
     {
+        DnsMenu.IsEnabled = !testing;
+        if (testing)
+        {
+            _dnsRevision++;
+            ClearDnsResults();
+            DnsPicker.Visibility = Visibility.Collapsed;
+            StrategyContent.Visibility = Visibility.Visible;
+            DnsCard.Visibility = Visibility.Collapsed;
+            _dnsAdvice = null;
+        }
         HomeTestHint.Text = testing ? UiText.Get("Остановить проверку") : BenchmarkValueText.Text.Contains('/')
             ? UiText.Get("Проверка  ·  ") + BenchmarkValueText.Text : UiText.Get("Подобрать лучшую");
         bool hasProfile = _strategies.Any(s => s.ShortCode == "A1");
@@ -975,6 +1004,12 @@ public partial class MainWindow : Window
         if (_isBenchmarking) return;
 
         RefreshTray();
+        if (_adaptiveFallback != null && (!running || _adaptiveFallback != _activeStrategy))
+        {
+            _adaptiveFallback.BadgeText = "";
+            _adaptiveFallback = null;
+            ShowStrategySummary();
+        }
         SetConnectionWave(running ? ConnectionWave.Mode.Online : ConnectionWave.Mode.Idle);
         foreach (var item in _strategies)
             item.IsActive = running && ReferenceEquals(item, _activeStrategy);

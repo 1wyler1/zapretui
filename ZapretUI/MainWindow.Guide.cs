@@ -12,6 +12,7 @@ public partial class MainWindow
     private sealed record Chapter(string Name, string Icon, string Summary, RightTab Tab, Lesson[] Steps);
     private Chapter[] _chapters = [];
     private int _chapter, _step;
+    private bool _guideHadDnsPicker;
     private bool _fullTour;
     private FrameworkElement? _focusTarget;
     private FrameworkElement? _savedAiPage;
@@ -142,6 +143,12 @@ public partial class MainWindow
         EnsureServersLoaded();
         _chapters = BuildChapters();
         GuideTopics.ItemsSource = _chapters;
+        _guideHadDnsPicker = DnsOpen;
+        if (_guideHadDnsPicker)
+        {
+            DnsPicker.Visibility = Visibility.Collapsed;
+            StrategyContent.Visibility = Visibility.Visible;
+        }
         GuideLayer.Visibility = Visibility.Visible;
         GuideLayer.LayoutUpdated += UpdateSpotlight;
         ShowGuideMenu();
@@ -288,6 +295,13 @@ public partial class MainWindow
             _savedSection = null;
             ShowSection();
         }
+        if (_guideHadDnsPicker && !_isBenchmarking)
+        {
+            DnsPicker.Visibility = Visibility.Visible;
+            StrategyContent.Visibility = Visibility.Collapsed;
+            RenderDns();
+        }
+        _guideHadDnsPicker = false;
         PresentTab(_currentTab);
         if (_savedFocus is UIElement { IsVisible:true, IsEnabled:true } element) element.Focus();
         else GuideButton.Focus();

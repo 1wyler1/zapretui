@@ -1,0 +1,19 @@
+Подбор DNS
+
+• В «Стратегии → DNS» можно сравнить Cloudflare, Google, Quad9, Яндекс DNS и свой IPv4-адрес. Для выбора нужны 12 ответов из 12. Учитываем обычное время ответа и задержки.
+• «Применить» временно меняет DNS Windows. Для своего адреса используется UDP без шифрования. При сбое или выходе ZapretUI пытается вернуть прежние настройки.
+
+Adaptive
+
+• Если A1 уступает обычной стратегии, при ручном подборе ZapretUI может заменить проблемные правила и повторить тест. Если включится резервная стратегия, вы увидите причину.
+
+English
+
+DNS comparison
+
+• Under Strategies → DNS, compare Cloudflare, Google, Quad9, Yandex DNS and your own IPv4 address. Only servers with 12 of 12 replies qualify. Both typical and slow replies count.
+• Apply temporarily changes Windows DNS. Custom addresses use unencrypted UDP. ZapretUI tries to restore your settings on failure or exit.
+
+Adaptive
+
+• When you request A1 and it falls behind a standard strategy, ZapretUI can replace the affected rules and retest. If a fallback starts, the app explains why.

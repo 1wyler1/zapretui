@@ -148,7 +148,7 @@ internal static class ProbeDns
         return [.. result];
     }
 
-    private static async Task<IPAddress[]> QueryUdpAsync(string host, IPAddress server, CancellationToken ct)
+    internal static async Task<IPAddress[]> QueryUdpAsync(string host, IPAddress server, CancellationToken ct, bool strict = false)
     {
         try
         {
@@ -158,7 +158,7 @@ internal static class ProbeDns
             udp.Connect(server, 53);
             await udp.SendAsync(query, ct).ConfigureAwait(false);
             var reply = await udp.ReceiveAsync(ct).ConfigureAwait(false);
-            return ParseDnsARecords(reply.Buffer, txId);
+            return strict ? ParseCheckedAnswer(reply.Buffer, query, txId) : ParseDnsARecords(reply.Buffer, txId);
         }
         catch { return []; }
     }
@@ -207,6 +207,89 @@ internal static class ProbeDns
         ms.WriteByte(0);
         ms.Write([0x00, 0x01, 0x00, 0x01]); // QTYPE=A, QCLASS=IN
         return ms.ToArray();
+    }
+
+    // Direct comparison must not accept a truncated reply, a different question,
+    // or an answer containing a private or synthetic address.
+    internal static IPAddress[] ParseCheckedAnswer(byte[] msg, byte[] query, ushort expectedTxId)
+    {
+        if (query.Length < 17 || msg.Length < query.Length || (msg[2] & 0xFA) != 0x80 ||
+            (msg[3] & 0x0F) != 0 || ((msg[0] << 8) | msg[1]) != expectedTxId ||
+            msg[4] != 0 || msg[5] != 1 || !msg.AsSpan(12, query.Length - 12).SequenceEqual(query.AsSpan(12)))
+            return [];
+        int q = 12;
+        string? host = ReadName(msg, ref q);
+        if (host == null || q != query.Length - 4) return [];
+        var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var records = new List<(string Owner, IPAddress Address)>();
+        int off = query.Length;
+        int answers = (msg[6] << 8) | msg[7];
+        if (answers is 0 or > 128) return [];
+        for (int i = 0; i < answers; i++)
+        {
+            var owner = ReadName(msg, ref off);
+            if (owner == null || off + 10 > msg.Length) return [];
+            int type = (msg[off] << 8) | msg[off + 1];
+            int cls = (msg[off + 2] << 8) | msg[off + 3];
+            int len = (msg[off + 8] << 8) | msg[off + 9];
+            off += 10;
+            if (off + len > msg.Length || cls != 1) return [];
+            if (type == 1)
+            {
+                if (len != 4) return [];
+                var ip = new IPAddress(msg.AsSpan(off, 4));
+                if (!VideoRelay.PublicAddress(ip)) return [];
+                records.Add((owner, ip));
+            }
+            else if (type == 5)
+            {
+                int next = off;
+                string? target = ReadName(msg, ref next);
+                if (target == null || next != off + len || !aliases.TryAdd(owner, target)) return [];
+            }
+            off += len;
+        }
+        for (int n = 0; aliases.TryGetValue(host, out var next); n++)
+        {
+            if (n >= aliases.Count) return [];
+            host = next;
+        }
+        if (records.Any(r => !host.Equals(r.Owner, StringComparison.OrdinalIgnoreCase))) return [];
+        return records.Select(r => r.Address).Distinct().ToArray();
+    }
+
+    private static string? ReadName(byte[] data, ref int offset)
+    {
+        int pos = offset, end = -1;
+        var name = new StringBuilder();
+        for (int steps = 0; steps < 128 && pos < data.Length; steps++)
+        {
+            int size = data[pos++];
+            if (size == 0)
+            {
+                offset = end < 0 ? pos : end;
+                return name.Length > 0 ? name.ToString() : null;
+            }
+            if ((size & 0xC0) == 0xC0)
+            {
+                if (pos >= data.Length) return null;
+                int pointer = ((size & 0x3F) << 8) | data[pos++];
+                if (pointer < 12 || pointer >= pos - 2) return null;
+                if (end < 0) end = pos;
+                pos = pointer;
+                continue;
+            }
+            if (size > 63 || pos + size > data.Length) return null;
+            if (name.Length != 0) name.Append('.');
+            for (int n = 0; n < size; n++)
+            {
+                char c = (char)data[pos++];
+                if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')) return null;
+                name.Append(c);
+            }
+            if (name.Length > 253) return null;
+        }
+        return null;
     }
 
     internal static IPAddress[] ParseDnsARecords(byte[] msg, ushort expectedTxId)

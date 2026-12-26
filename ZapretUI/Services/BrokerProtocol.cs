@@ -6,10 +6,14 @@ using System.Text.Json.Serialization;
 
 namespace ZapretUI.Services;
 
-internal enum Operation { Status = 1, Start, Stop, Desktop, ClearDesktop }
+internal enum Operation { Status = 1, Start, Stop, Desktop, ClearDesktop, DnsStatus, DnsEnable, DnsRestore }
+internal enum DnsState { Idle, Active, AlreadySet, NoAdapter, Changed, Failed, RestorePending, Unsupported, PreviousAdapter }
 internal sealed record BrokerRequest(Operation Action, string? Code=null, AdaptivePlan? Plan=null,
-    bool Game=false, bool Telegram=false, byte[][]? Lists=null, bool OpenAI=false, bool Gemini=false, int Xray=0);
-internal sealed record BrokerReply(int Pid=0, string? Error=null, int? Exit=null, string[]? Logs=null);
+    bool Game=false, bool Telegram=false, byte[][]? Lists=null, bool OpenAI=false, bool Gemini=false, int Xray=0,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? DnsId=null);
+internal sealed record BrokerReply(int Pid=0, string? Error=null, int? Exit=null, string[]? Logs=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DnsState? Dns=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? DnsId=null);
 
 internal static class BrokerProtocol
 {

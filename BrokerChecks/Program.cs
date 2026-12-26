@@ -225,6 +225,7 @@ internal class BrokerChecks
             Console.WriteLine($"PASS {count} deployment checks");
             return;
         }
+        DnsLeaseChecks.Run(Check);
         CheckShutdown();
         CheckClientFolder();
         byte[][] files=["example.org\n"u8.ToArray(),[],[]];
@@ -258,18 +259,63 @@ internal class BrokerChecks
         {
             NetworkService.WriteLists(root.FullName,files);
             Check(File.ReadAllBytes(Path.Combine(root.FullName,BrokerProtocol.ListNames[0])).SequenceEqual(files[0]),"snapshot");
-            var task=NetworkService.Session(server,root.FullName,0,ct);
+            var adapter = Guid.NewGuid();
+            var oldDns = new DnsPreset("192.0.2.1,192.0.2.2");
+            var currentDns = oldDns;
+            DnsBackup? saved = null;
+            var dns = new DnsLease(_ => adapter, _ => currentDns, (_, value) => currentDns=value,
+                () => saved, value => saved=value, DnsAdapter.Encrypted);
+            var task=NetworkService.Session(server,root.FullName,0,ct,dns);
             async Task<BrokerReply> Call(BrokerRequest cmd)
             {
                 await BrokerProtocol.Send(client,cmd,ct);
                 return await BrokerProtocol.Read<BrokerReply>(client,ct);
             }
-            Check((await Call(new(Operation.Status))) is {Pid:0,Error:null},"service status");
+            Check((await Call(new(Operation.Status))) is {Pid:0,Error:null,Dns:null},"service status");
+            Check((await Call(new(Operation.DnsStatus))).Dns==DnsState.Idle,"DNS status through pipe");
+            if(DnsAdapter.Supported)
+            {
+                Check((await Call(new(Operation.DnsEnable,"1.2.3.4"))).Error!=null && saved==null,
+                    "no arbitrary server from client");
+                Check((await Call(new(Operation.DnsEnable,Guid.NewGuid().ToString("N")))).Dns==DnsState.NoAdapter &&
+                    saved==null,"wrong interface is not changed");
+                var enable = new BrokerRequest(Operation.DnsEnable,adapter.ToString("N"));
+                foreach (var invalid in new[] {enable with {DnsId = "1.1.1.1"}, enable with {DnsId = "bad"},
+                    enable with {DnsId = "ip:9.9.9.9,8.8.8.8"}, enable with {DnsId = "ip:127.0.0.1"},
+                    enable with {DnsId = "ip:1.2.3.4:53"}, enable with {DnsId = "ip:010.0.0.1"},
+                    enable with {DnsId = "google", Lists = files}, enable with {OpenAI = true},
+                    q with {DnsId = "cloudflare"}})
+                    Check((await Call(invalid)).Error != null && saved==null && currentDns == oldDns,
+                        "only allow a catalog ID and adapter for the DNS operation");
+                Check((await Call(enable)) is { Dns:DnsState.Active, DnsId:null } && saved?.Previous==oldDns &&
+                    currentDns.Provider()?.Id == "cloudflare", "legacy client and reply over pipe");
+                Check((await Call(new(Operation.Stop))).Error==null && currentDns!=oldDns,
+                    "a strategy switch must not drop DNS");
+                Check((await Call(new(Operation.DnsRestore))).Dns==DnsState.Idle && currentDns==oldDns && saved==null,
+                    "DNS restore command");
+                foreach (var provider in DnsCatalog.All.Append(DnsCatalog.Custom("192.168.0.1")!))
+                {
+                    var reply = await Call(enable with {DnsId=provider.Id});
+                    Check(reply is { Dns:DnsState.Active, Error:null } && reply.DnsId == provider.Id &&
+                        currentDns == DnsPreset.For(provider,DnsAdapter.Encrypted),
+                        "only compiled server applied via pipe " + provider.Id);
+                    var other = DnsCatalog.All.First(p => p != provider);
+                    var status = await Call(new(Operation.DnsStatus,DnsId:other.Id));
+                    Check(status.Dns == DnsState.Active && status.DnsId == provider.Id,
+                        "DNS status reflects the actual provider rather than the request");
+                    Check((await Call(new(Operation.DnsRestore,DnsId:other.Id))) is
+                        { Dns:DnsState.Idle, DnsId:null } && currentDns == oldDns && saved==null,
+                        "DNS restore clears active ID");
+                }
+                Check((await Call(enable with {DnsId="quad9"})).Dns == DnsState.Active,
+                    "DNS recovered again for disconnect");
+            }
             Check((await Call(q with {Code="unknown"})).Error!=null,"reject unknown profile");
             Check((await Call(new((Operation)999))).Error!=null,"reject unknown operation");
             Check((await Call(new(Operation.Stop))) is {Pid:0,Error:null},"idempotent stop");
             await BrokerProtocol.Send(client,new { Action=1,Arguments="unexpected" },ct);
             try { await task; Check(false,"extra argument accepted"); } catch(JsonException) {count++;}
+            Check(currentDns==oldDns && saved==null,"broken UI connection restores the previous DNS");
         }
         finally { root.Delete(true); }
         using var oversized=new MemoryStream(BitConverter.GetBytes(int.MaxValue));

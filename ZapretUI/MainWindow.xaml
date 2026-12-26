@@ -1069,7 +1069,7 @@
                     <Border x:Name="StrategiesPanel" Style="{StaticResource Glass}" Visibility="Collapsed">
                         <Grid>
                             <ui:ConnectionWave x:Name="PanelWave" Backdrop="True" Margin="130,190,0,0"/>
-                            <DockPanel Margin="8,0,4,6">
+                            <DockPanel x:Name="StrategyContent" Margin="8,0,4,6">
                                 <DockPanel DockPanel.Dock="Top" Margin="12,12,12,4">
                                     <Button x:Name="BenchmarkButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="BenchmarkButton_Click">
                                         <StackPanel Orientation="Horizontal">
@@ -1077,12 +1077,49 @@
                                             <TextBlock x:Name="BenchmarkValueText" Text="{ui:Loc 'Старт'}" Foreground="{DynamicResource ThemeHighlight}"/>
                                         </StackPanel>
                                     </Button>
-                                    <TextBlock x:Name="StrategyCaption" TextWrapping="Wrap" Margin="0,0,8,0" Text="{ui:Loc 'Выберите стратегию или запустите проверку.'}" Foreground="#B1C6CB" FontSize="13" VerticalAlignment="Center"/>
+                                    <Button DockPanel.Dock="Right" x:Name="DnsMenu" Style="{StaticResource Action}"
+                                            Margin="0,0,8,0" Padding="11,7" Click="DnsMenu_Click" AutomationProperties.Name="DNS">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                            <TextBlock x:Name="DnsBadge" Text="DNS" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock x:Name="StrategyCaption" TextWrapping="Wrap" MaxHeight="68" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" Text="{ui:Loc 'Выберите стратегию или запустите проверку.'}" Foreground="#B1C6CB" FontSize="13" VerticalAlignment="Center">
+                                        <TextBlock.ToolTip>
+                                            <TextBlock MaxWidth="450" TextWrapping="Wrap" Text="{Binding PlacementTarget.Text, RelativeSource={RelativeSource AncestorType=ToolTip}}"/>
+                                        </TextBlock.ToolTip>
+                                    </TextBlock>
                                 </DockPanel>
+                            <Border x:Name="DnsCard" DockPanel.Dock="Top" Visibility="Collapsed" Margin="2,7,9,0"
+                                    BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="1" CornerRadius="9"
+                                    Background="{DynamicResource ThemeRaised}" Padding="12,10,8,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="44"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="30"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="34" Height="34" CornerRadius="8" Background="{DynamicResource ThemeDeep}"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center">
+                                        <TextBlock x:Name="DnsIcon" Text="&#xE774;" Foreground="{DynamicResource ThemeHighlight}"
+                                                   FontSize="18" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock x:Name="DnsTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="DnsReason" FontSize="12.5" Foreground="#DCE6EF" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="DnsScope" FontSize="11.5" Foreground="#B1C6CB" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="2" x:Name="DnsApply" Style="{StaticResource Primary}"
+                                            VerticalAlignment="Center" Padding="15,10" MinWidth="123" Click="DnsApply_Click"/>
+                                    <Button Grid.Column="3" x:Name="DnsDismiss" Style="{StaticResource Menu}" Padding="6,5"
+                                            HorizontalContentAlignment="Center" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            FontSize="11" FontFamily="Segoe MDL2 Assets" Foreground="#B1C6CB"
+                                            Content="&#xE711;" Click="DnsMenu_Click"/>
+                                </Grid>
+                            </Border>
                             <Grid DockPanel.Dock="Top" Margin="13,14,25,10" TextElement.FontSize="12" TextElement.Foreground="#94A6B6" TextElement.FontWeight="SemiBold">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition/><ColumnDefinition Width="40"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
                                 <TextBlock Grid.ColumnSpan="2" Text="{ui:Loc 'Стратегия'}"/>
-                                <TextBlock Grid.Column="2" Text="{ui:Loc 'Тест'}" HorizontalAlignment="Right"/>
+                                <TextBlock Grid.Column="2" Text="{ui:Loc 'Тест'}" HorizontalAlignment="Right"
+                                           ToolTip="{ui:Loc 'Для доступности достаточно одного успешного ответа. Для стабильности нужны успешные повторы без резких скачков отклика.'}"/>
                                 <TextBlock Grid.Column="3" Text="{ui:Loc 'Ответ HTTPS'}" HorizontalAlignment="Right" ToolTip="{ui:Loc 'Среднее время до получения проверяемых данных. Воспроизведение видео и голосовая связь не проверяются.'}"/>
                             </Grid>
                             <Button x:Name="AdaptiveSetup" DockPanel.Dock="Top" Style="{StaticResource Menu}"
@@ -1214,7 +1251,7 @@
                                                     </TextBlock.Style>
                                                 </TextBlock>
                                             </StackPanel>
-                                            <TextBlock x:Name="Score" Grid.Column="2" Text="{Binding ScoreText}" Foreground="{Binding ScoreBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="Score" Grid.Column="2" Text="{Binding ScoreText}" ToolTip="{Binding ScoreHint}" Foreground="{Binding ScoreBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                             <StackPanel x:Name="ResponseTime" Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding DisplayLatency}" FontSize="13" Foreground="#BAC9D5"/>
                                                 <Border Width="44" Height="4" Margin="10,0,0,0" Background="{DynamicResource ThemeEdge}" Visibility="{Binding HasPingBar, Converter={StaticResource BoolToVis}}">
@@ -1239,6 +1276,112 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            </DockPanel>
+                            <DockPanel x:Name="DnsPicker" Visibility="Collapsed" Margin="18,15,18,14">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                    <Button x:Name="DnsBack" Style="{StaticResource Action}" Padding="10,8" Click="DnsBack_Click"
+                                            FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" Margin="0,0,12,0"/>
+                                    <Button DockPanel.Dock="Right" x:Name="DnsRunAll" Style="{StaticResource Primary}" Padding="17,10" Click="DnsRun_Click"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="DnsHeading" VerticalAlignment="Center" FontSize="21" FontWeight="SemiBold"/>
+                                        <Border CornerRadius="5" Margin="11,0,0,0" Padding="8,4" Background="{DynamicResource ThemeTint}" VerticalAlignment="Center">
+                                            <TextBlock x:Name="DnsMode" FontSize="12" Foreground="{DynamicResource ThemeHighlight}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border DockPanel.Dock="Bottom" Style="{StaticResource Surface}" Padding="13,10" Margin="0,7,0,0">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" x:Name="DnsCommit" Style="{StaticResource Primary}" VerticalAlignment="Center"
+                                                Margin="12,0,0,0" Padding="16,10" Click="DnsApply_Click"/>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock x:Name="DnsVerdict" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource ThemeHighlight}"/>
+                                            <TextBlock x:Name="DnsExplanation" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="12.5" Foreground="#D1DBE2"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel Margin="1,2,6,2">
+                                        <TextBlock x:Name="DnsIntro" FontSize="13" Foreground="#DCE6EF" TextWrapping="Wrap" LineHeight="18"/>
+                                        <DockPanel Margin="1,10,0,8">
+                                            <TextBlock x:Name="DnsCurrentCount" DockPanel.Dock="Right" FontSize="12.5" Foreground="{DynamicResource ThemeHighlight}"/>
+                                            <TextBlock x:Name="DnsCurrentTitle" Foreground="#B1C6CB" FontSize="12.5" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                        <Grid Margin="15,3,14,5" TextElement.FontSize="12" TextElement.Foreground="#A8BAC7">
+                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="95"/><ColumnDefinition Width="100"/><ColumnDefinition Width="118"/></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="DnsServerColumn"/>
+                                            <TextBlock x:Name="DnsResultsColumn" Grid.Column="1" HorizontalAlignment="Center"/>
+                                            <TextBlock x:Name="DnsMedianColumn" Grid.Column="2" HorizontalAlignment="Center"/>
+                                        </Grid>
+                                        <ItemsControl x:Name="DnsRows">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Padding="14,5,13,5" CornerRadius="8" BorderThickness="1" Margin="0,0,0,5" ToolTip="{Binding Details}">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="{DynamicResource ThemePanel}"/>
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeEdge}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Winner}" Value="True">
+                                                                        <Setter Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="95"/><ColumnDefinition Width="100"/><ColumnDefinition Width="118"/></Grid.ColumnDefinitions>
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"/>
+                                                                    <TextBlock Text="{Binding Badge}" Margin="10,0,0,0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource ThemeHighlight}"/>
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding Address}" FontSize="12" Foreground="#B1C6CB" Margin="0,3,0,0"/>
+                                                            </StackPanel>
+                                                            <TextBlock Grid.Column="1" Text="{Binding Answers}" Foreground="{Binding Color}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"/>
+                                                            <TextBlock Grid.Column="2" Text="{Binding Latency}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"/>
+                                                            <Button Grid.Column="3" HorizontalAlignment="Right" Content="{Binding Action}" Tag="{Binding Server}"
+                                                                    IsEnabled="{Binding Ready}" Style="{StaticResource Action}" FontSize="12.5" MinWidth="96" Padding="10,7"
+                                                                    AutomationProperties.Name="{Binding ActionName}" Click="DnsRun_Click"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Border x:Name="CustomDnsRow" Style="{StaticResource Surface}" Padding="14,6,13,6" Margin="0,0,0,5">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="95"/><ColumnDefinition Width="100"/><ColumnDefinition Width="118"/></Grid.ColumnDefinitions>
+                                                <DockPanel Margin="0,0,6,0">
+                                                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                                        <TextBlock x:Name="CustomDnsLabel" FontSize="13.5" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="IPv4 · UDP" FontSize="11.5" Margin="0,2,0,0" Foreground="#B1C6CB"/>
+                                                    </StackPanel>
+                                                    <Border CornerRadius="6" Height="32" VerticalAlignment="Center" BorderThickness="1" Background="{DynamicResource ThemeDeep}">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeEdge}"/>
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/>
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid>
+                                                            <TextBlock x:Name="CustomDnsHint" Margin="9,0" Foreground="#98A9B7" Text="192.168.1.1" FontSize="13" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                                            <TextBox x:Name="CustomDnsInput" Style="{StaticResource Editor}" FontFamily="Segoe UI" FontSize="13" Padding="7,0"
+                                                                     VerticalContentAlignment="Center" VerticalScrollBarVisibility="Disabled" AutomationProperties.LabeledBy="{Binding ElementName=CustomDnsLabel}"
+                                                                     TextChanged="CustomDns_Changed" PreviewKeyDown="CustomDns_KeyDown" IsKeyboardFocusWithinChanged="CustomDns_Focus"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DockPanel>
+                                                <TextBlock Grid.Column="1" x:Name="CustomDnsReplies" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"/>
+                                                <TextBlock Grid.Column="2" x:Name="CustomDnsTime" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"/>
+                                                <Button Grid.Column="3" x:Name="CustomDnsTest" HorizontalAlignment="Right" Style="{StaticResource Action}" FontSize="12.5" MinWidth="96" Padding="10,7" Click="DnsRun_Click"/>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock x:Name="DnsHint" Margin="1,3,0,0" FontSize="12" Foreground="#B1C6CB" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </ScrollViewer>
                             </DockPanel>
                         </Grid>
                     </Border>

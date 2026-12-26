@@ -28,6 +28,8 @@ internal sealed class NetworkService : ServiceBase
         var sid=ServiceSetup.Owner();
         string lists=Path.Combine(AppContext.BaseDirectory,".engine-lists");
         PrepareLists(lists);
+        // Recover a pending change even if the last service process crashed.
+        DnsLease.SystemLease().Restore();
         Clean(lists);
         try { LegacyHosts.CleanLegacyHosts(); } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
         var first=CreatePipe(BrokerProtocol.PipeName,sid);
@@ -136,7 +138,14 @@ internal sealed class NetworkService : ServiceBase
         }
     }
 
-    internal static async Task Session(Stream pipe,string lists,int session,CancellationToken ct)
+    internal static async Task Session(Stream pipe,string lists,int session,CancellationToken ct, DnsLease? dnsLease=null)
+    {
+        var lease = dnsLease ?? DnsLease.SystemLease();
+        try { await Serve(pipe,lists,session,ct,lease); }
+        finally { lease.Restore(); }
+    }
+
+    private static async Task Serve(Stream pipe,string lists,int session,CancellationToken ct,DnsLease lease)
     {
         using var engine=new ServiceEngine(AppContext.BaseDirectory,lists);
         var logs=new Queue<string>();
@@ -151,11 +160,34 @@ internal sealed class NetworkService : ServiceBase
         {
             var q=await BrokerProtocol.Read<BrokerRequest>(pipe,ct);
             string? error=null;
+            DnsState? dns=null;
+            string? dnsId=null;
             try
             {
+                bool dnsOperation = q.Action is Operation.DnsStatus or Operation.DnsEnable or Operation.DnsRestore;
+                if (q.DnsId != null && (!dnsOperation || DnsCatalog.Find(q.DnsId) == null))
+                    throw new InvalidDataException();
+                if (dnsOperation && (q.Plan != null || q.Lists != null || q.Game || q.Telegram || q.Gemini ||
+                    q.OpenAI || q.Xray != 0 || (q.Action != Operation.DnsEnable && q.Code != null)))
+                    throw new InvalidDataException();
                 switch(q.Action)
                 {
                     case Operation.Status: break;
+                    case Operation.DnsStatus:
+                    case Operation.DnsEnable:
+                    case Operation.DnsRestore:
+                        dns=q.Action switch {
+                            Operation.DnsRestore => lease.Restore(),
+                            Operation.DnsStatus => lease.Status(),
+                            _ when !DnsAdapter.Supported => DnsState.Unsupported,
+                            _ when q.Code is { Length: 32 } && Guid.TryParseExact(q.Code,"N",out var adapter)
+                                => lease.Enable(adapter, q.DnsId),
+                            _ => throw new InvalidDataException()
+                        };
+                        // Older clients reject unknown JSON fields. Only a picker request
+                        // opts in, and the returned ID reflects the lease, not the selection.
+                        if (q.DnsId != null) dnsId = lease.ActiveId;
+                        break;
                     case Operation.Start:
                         var item=BrokerProtocol.Resolve(q);
                         engine.Stop();
@@ -183,7 +215,7 @@ internal sealed class NetworkService : ServiceBase
             }
             string[] output;
             lock(logs) {output=logs.ToArray(); logs.Clear();}
-            await BrokerProtocol.Send(pipe,new BrokerReply(engine.CurrentPid??0,error,engine.ExitCode,output),ct);
+            await BrokerProtocol.Send(pipe,new BrokerReply(engine.CurrentPid??0,error,engine.ExitCode,output,dns,dnsId),ct);
         }
     }
 

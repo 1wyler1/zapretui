@@ -26,6 +26,29 @@ internal static class ServiceSetup
         if(!tool.WaitForExit(15000) || tool.ExitCode!=0) throw new IOException();
     }
 
+    private static void StartAndWait(ServiceController service)
+    {
+        service.Refresh();
+        if (service.Status == ServiceControllerStatus.Stopped) service.Start();
+        service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(15));
+    }
+
+    // Called only for an existing installation whose registered image and owner
+    // were checked. Do not wake a service the user had stopped before setup.
+    internal static int StopAndRecoverDns(ServiceControllerStatus initial, Action stop,
+        Action waitStopped, Func<DnsState> restore, Action restart)
+    {
+        if (initial != ServiceControllerStatus.Stopped)
+        {
+            if (initial != ServiceControllerStatus.StopPending) stop();
+            waitStopped();
+        }
+        if (restore() != DnsState.RestorePending) return 0;
+        if (initial != ServiceControllerStatus.Running) return 7;
+        try { restart(); return 5; }
+        catch { return 6; }
+    }
+
     private static int Main(string[] args)
     {
         try
@@ -63,11 +86,10 @@ internal static class ServiceSetup
                 if(!expected.Equals(existing.GetValue("ImagePath") as string,StringComparison.OrdinalIgnoreCase) ||
                    existing.GetValue("ZapretOwner") is not string) return 2;
                 using var controller=new ServiceController(Name);
-                if(controller.Status!=ServiceControllerStatus.Stopped)
-                {
-                    if(controller.Status!=ServiceControllerStatus.StopPending) controller.Stop(false);
-                    controller.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(18));
-                }
+                int recovery = StopAndRecoverDns(controller.Status, () => controller.Stop(false),
+                    () => controller.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(18)),
+                    () => DnsLease.SystemLease().Restore(), () => StartAndWait(controller));
+                if (recovery != 0) return recovery;
             }
             if(args[0]=="--remove")
             {
@@ -93,8 +115,7 @@ internal static class ServiceSetup
                 key.SetValue("ZapretOwner",user.User!.Value);
             }
             using var service=new ServiceController(Name);
-            service.Start();
-            service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(15));
+            StartAndWait(service);
             return 0;
         }
         catch { return 1; }

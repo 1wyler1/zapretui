@@ -2,7 +2,7 @@
 AppId={{8F4E2C91-3B7A-4D62-9A15-7C8E4F12B603}
 AppName=ZapretUI
 #ifndef ReleaseVersion
-#define ReleaseVersion "1.1.2"
+#define ReleaseVersion "1.1.3"
 #endif
 AppVersion={#ReleaseVersion}
 AppPublisher=1wyler1
@@ -109,6 +109,21 @@ end;
 function ServiceCommand(Exe, Args: String): Boolean;
 begin
   Result := ServiceResult(Exe, Args) = 0;
+end;
+
+function DnsRecoveryMessage(Code: Integer): String;
+begin
+  case Code of
+    5: Result := 'Служба ZapretUI.Network снова запущена.';
+    6: Result := 'Не удалось повторно запустить службу ZapretUI.Network.';
+    7: Result := 'Служба ZapretUI.Network была остановлена до проверки DNS.';
+  else
+    Result := '';
+    Exit;
+  end;
+  Result := 'Не удалось подтвердить восстановление DNS. ' + Result + #13#10 +
+    'Подключите прежний сетевой адаптер и повторите попытку. ' +
+    'Если потребуется, верните исходные настройки DNS IPv4 этого адаптера в Windows вручную.';
 end;
 
 procedure ExtractProbe;
@@ -308,7 +323,11 @@ begin
       Exit;
     end;
   end;
-  if not ServiceCommand(ExpandConstant('{tmp}\ZapretUI.Service.exe'), '--prepare "' + ExpandConstant('{app}') + '"') then
+  Code := ServiceResult(ExpandConstant('{tmp}\ZapretUI.Service.exe'), '--prepare "' + ExpandConstant('{app}') + '"');
+  if Code = 0 then Exit;
+  Log(Format('ZapretUI prepare result %d', [Code]));
+  Result := DnsRecoveryMessage(Code);
+  if Result = '' then
     Result := 'Не удалось подготовить службу ZapretUI.Network. Проверьте путь предыдущей установки.';
 end;
 
@@ -354,8 +373,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Marker: String;
-  LaunchCode: Integer;
+  Marker, Reason: String;
+  LaunchCode, ServiceCode: Integer;
   Source: TArrayOfString;
 begin
   if CurStep = ssInstall then
@@ -378,8 +397,13 @@ begin
       Log('Unable to save previous version');
     if not DeployClient then
       RaiseException('Не удалось записать файлы ZapretUI. Проверьте права записи, закройте приложение и выберите отдельную папку.');
-    if not ServiceCommand(ExpandConstant('{app}\ZapretUI.Service.exe'), '--install') then
-      RaiseException('Не удалось установить службу ZapretUI.Network.');
+    ServiceCode := ServiceResult(ExpandConstant('{app}\ZapretUI.Service.exe'), '--install');
+    if ServiceCode <> 0 then begin
+      Log(Format('ZapretUI install result %d', [ServiceCode]));
+      Reason := DnsRecoveryMessage(ServiceCode);
+      if Reason = '' then Reason := 'Не удалось установить службу ZapretUI.Network.';
+      RaiseException(Reason);
+    end;
     MigrateStartup;
     // A normal [Run] entry runs before the external client is deployed.
     Log('ZapretUI client deployed and service installed');
@@ -433,6 +457,7 @@ begin
     -1,12: Reason := 'Не удалось проверить файлы установки. Установите ZapretUI поверх этой версии и повторите удаление.';
     2: Reason := 'Служба принадлежит другой установке ZapretUI. Проверьте, из какой папки запущено удаление.';
     3,4: Reason := 'Компоненты ZapretUI ещё работают. Закройте приложение во всех сеансах Windows и повторите удаление.';
+    5,6,7: Reason := DnsRecoveryMessage(Code);
     10: Reason := 'Файлы ZapretUI заняты. Закройте использующие их программы и повторите удаление.';
     11: Reason := 'Нет доступа к файлам приложения. Проверьте права на папку и атрибут «Только чтение».';
     13: Reason := 'Не удалось перейти к обычным правам пользователя. Запустите удаление из своей учётной записи Windows.';

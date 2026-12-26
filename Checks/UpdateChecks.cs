@@ -94,6 +94,17 @@ internal static class UpdateChecks
         }
         check(GitHubUpdates.Verify(twitchManifest,twitchVersion,pub)==null,"no repeated 1.1.2");
         check(GitHubUpdates.Verify(patchManifest,twitchVersion,pub)==null,"no downgrade from 1.1.2");
+        var dnsVersion=new Version(1,1,3);
+        var dnsData=JsonSerializer.SerializeToUtf8Bytes(r with {Version="1.1.3"});
+        var dnsManifest=JsonSerializer.SerializeToUtf8Bytes(new {Data=dnsData,Signature=key.SignData(dnsData,HashAlgorithmName.SHA256)});
+        foreach(var old in new[]{ current,new Version(1,0,1),new Version(1,0,2),new Version(1,0,3),
+            new Version(1,0,4),latest,five,next,sixty,oneTen,patch,twitchVersion })
+        {
+            check(GitHubUpdates.Verify(dnsManifest,old,pub)?.Version=="1.1.3","direct update to DNS release from "+old);
+            check(ReleaseHistory.Previous("1.1.3|"+old+".0",dnsVersion)==old,"DNS release marker "+old);
+        }
+        check(GitHubUpdates.Verify(dnsManifest,dnsVersion,pub)==null,"no repeat of 1.1.3");
+        check(GitHubUpdates.Verify(twitchManifest,dnsVersion,pub)==null,"no downgrade to 1.1.2");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}

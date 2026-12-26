@@ -12,6 +12,10 @@ public sealed record ProbeTarget(string ShortName, string Url);
 public sealed record ProbeResult(string ShortName, bool Success, int LatencyMs, string? Error = null, bool Unstable = false, bool TwoOfThree = false)
 {
     public bool ThreeSucceeded { get; init; }
+    // A separate TLS check can lower the overall rank even after 2/2 or 3/3 HTTP replies.
+    internal string? HttpRatioBeforeTlsWarning { get; init; }
+    internal string HttpRatio => HttpRatioBeforeTlsWarning ??
+        (ThreeSucceeded ? "3/3" : TwoOfThree ? "2/3" : Unstable ? "1/2" : "2/2");
     // All replies with a latency spike still beat a missing reply.
     public int StabilityRank => !Unstable ? 0 : ThreeSucceeded ? 1 : TwoOfThree ? 2 : 3;
 }
@@ -86,18 +90,24 @@ public sealed class StrategyTester
     internal static bool IsSyntheticAddress(IPAddress address) =>
         (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).GetAddressBytes() is [198, 18 or 19, _, _];
 
+    internal bool UsedBackupDns { get; private set; }
+    internal bool SyntheticDns { get; private set; }
+
     public async Task WarmUpDnsAsync(Action<string>? log, CancellationToken ct)
     {
         _log = log;
         ProbeDns.ClearCache();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(4));
-        int syntheticHosts = 0;
+        UsedBackupDns = SyntheticDns = false;
+        int syntheticHosts = 0, fallbackHosts = 0;
         var hosts = Targets.Select(t => new Uri(t.Url).Host).Append(VideoCdnHost).Distinct();
 
         await Task.WhenAll(hosts.Select(WarmAsync));
         ct.ThrowIfCancellationRequested();
-        if (syntheticHosts >= 2)
+        UsedBackupDns = fallbackHosts > 0;
+        SyntheticDns = syntheticHosts >= 2;
+        if (SyntheticDns)
             log?.Invoke(UiText.Get("[DNS] Несколько сайтов получили служебные адреса. VPN может влиять на результаты. Для проверки сети провайдера отключите внешний VPN и повторите тест."));
 
         async Task WarmAsync(string host)
@@ -107,7 +117,10 @@ public sealed class StrategyTester
                 var (ips, usedFallback) = await ProbeDns.ResolveWithStatusAsync(host, deadline.Token).ConfigureAwait(false);
                 if (ips.Length > 0 && ips.All(IsSyntheticAddress)) Interlocked.Increment(ref syntheticHosts);
                 if (usedFallback)
+                {
+                    Interlocked.Increment(ref fallbackHosts);
                     log?.Invoke(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [DNS] Системный DNS не вернул адрес для {host} — для проверки использован резервный DNS."));
+                }
                 if (host == "i.ytimg.com")
                 {
                     string ipList = string.Join(", ", ips.Take(3).Select(x => x.ToString()));
@@ -164,7 +177,7 @@ public sealed class StrategyTester
         ct.ThrowIfCancellationRequested();
         var details = results.Select(r => r.Success
             ? UiText.Format($"{r.ShortName} {r.LatencyMs} мс") +
-              (r.ThreeSucceeded ? " (3/3)" : r.TwoOfThree ? " (2/3)" : r.Unstable ? " (1/2)" : " (2/2)") +
+              $" ({r.HttpRatio})" +
               (r.Unstable ? $" · {r.Error}" : "")
             : $"{r.ShortName} — {r.Error}");
         _log?.Invoke($"[{DateTime.Now:HH:mm:ss}] [HTTPS] {strategy.ShortCode} · {string.Join(" · ", details)}");
@@ -216,12 +229,17 @@ public sealed class StrategyTester
                     Error = $"{label}: {tls.Error}"
                 };
         }
-        foreach (var (label, tls) in checks)
+        // Each TLS probe is a pair. A failed repeat is worse than a spike or 2/3 HTTP.
+        // Keep the original HTTP evidence, including any rate-limit response.
+        if (!checks.Any(c => c.Tls.Unstable)) return http;
+        var warnings = checks.Where(c => c.Tls.Unstable).Select(c => $"{c.Label}: {c.Tls.Error}");
+        string detail = string.Join(" · ", warnings);
+        return http with
         {
-            if (tls.Unstable && !http.Unstable)
-                return http with { Unstable = true, ThreeSucceeded = false, Error = $"{label}: {tls.Error}" };
-        }
-        return http;
+            Unstable = true, ThreeSucceeded = false, TwoOfThree = false,
+            HttpRatioBeforeTlsWarning = http.HttpRatio,
+            Error = string.IsNullOrEmpty(http.Error) ? detail : $"{http.Error} · {detail}"
+        };
     }
 
     private static async Task<ProbeResult> ProbeWithBrowserTlsAsync(
@@ -469,10 +487,12 @@ public sealed class StrategyTester
         return new(best.Strategy.ShortCode, Source("YT"), Source("YT-Img"), Source("Discord"), Source("X"), Source("DC-CDN"));
     }
 
-    internal static bool PreservesCoverage(StrategyTestResult candidate, StrategyTestResult baseline) =>
-        !candidate.EngineCrashed && candidate.HasMainService &&
-        baseline.Probes.Where(p => p.Success).All(p => candidate.Probes.Any(q =>
+    internal static IEnumerable<ProbeResult> Regressions(StrategyTestResult candidate, StrategyTestResult baseline) =>
+        baseline.Probes.Where(p => p.Success && !candidate.Probes.Any(q =>
             q.ShortName == p.ShortName && q.Success && q.StabilityRank <= p.StabilityRank));
+
+    internal static bool PreservesCoverage(StrategyTestResult candidate, StrategyTestResult baseline) =>
+        !candidate.EngineCrashed && candidate.HasMainService && !Regressions(candidate, baseline).Any();
 
     public static StrategyTestResult? PickBest(IEnumerable<StrategyTestResult> results)
     {

@@ -282,6 +282,22 @@ five.Probes.Add(new("DC-CDN",true,165));
 var cdnOnly = RunCase(1,0,0,0,0);
 cdnOnly.Probes.Add(new("DC-CDN",true,50));
 Check(StrategyTester.TargetCount==5 && five.TotalCount==5 && five.PassedCount==5,"five targets");
+{
+    var all = items.Select(s => new StrategyTestResult(s, false, [..five.Probes])).ToArray();
+    DnsAdvice Summary(bool fallback = false, bool fake = false) => DnsAdvice.Evaluate(all, fallback, fake);
+    Check(!Summary().Suggest && Summary(true).Suggest, "DNS fallback alone, no hint for clean benchmarks");
+    for (int i = 0; i < 6; i++) all[i].Probes[0] = new("YT", true, 100, "timeout", true);
+    Check(!Summary().Suggest, "six out of thirteen do not suggest changing DNS");
+    all[6].Probes[1] = new("YT-Img", false, 0, "HTTP 429");
+    Check(!Summary().Suggest, "rate limiting should not prompt DNS changes");
+    all[6].Probes[1] = new("YT-Img", false, 0, "timeout");
+    all[6].Probes[3] = new("X", false, 0, "timeout");
+    Check(Summary() is { Suggest:true, Unstable:7, Total:13 }, "count each affected strategy only once");
+    Check(!Summary(true,true).Suggest, "do not suggest changing DNS when a virtual DNS is detected");
+    var personal = StrategyStore.Restore(new("V1","V1","V1","V1","V1","V1"),items)!;
+    var other = new[] { all[0] with { EngineCrashed=true }, all[1] with {Strategy=personal}, all[2] with {Probes=[]} };
+    Check(DnsAdvice.Evaluate(other,false,false) is {Total:0,Suggest:false}, "ignore engine failures, A1 and unfinished results");
+}
 Check(StrategyTester.PickBest([cdnOnly])==null,"CDN alone is not enough");
 var combinedPlan=StrategyTester.PlanFor([five,cdnOnly])!;
 Check(combinedPlan.Cdn=="V2" && combinedPlan.Discord=="V1","CDN ranked independently");
@@ -359,6 +375,30 @@ Check(StrategyTester.IsSyntheticAddress(IPAddress.Parse("198.18.0.0")) &&
         (_, _) => Task.FromResult(new[] { IPAddress.Parse("142.251.150.4") }),
         (_, _) => throw new Exception("must not call fallback"));
     Check(!native.UsedFallback && native.Addresses.SequenceEqual([IPAddress.Parse("142.251.150.4")]), "native DNS preferred when healthy");
+}
+await DnsPickerFixtures.Run(Check);
+foreach (string invalid in new[]{ "", "8.8", "8.008.8.8", "1234", "0x08080808", "::1", "::ffff:8.8.8.8",
+    "0.0.0.0", "224.0.0.1", "127.0.0.1", "169.254.0.1", "198.19.0.6", "255.255.255.255", "8.8.8.8:53",
+    "8.8.8.8 ", "1.1.1.1,8.8.8.8", "8.8.8.8\0", "https://host/", "dns.example" })
+    Check(DnsCatalog.Custom(invalid)==null && DnsCatalog.Find("ip:"+invalid)==null,"invalid custom DNS");
+foreach (string input in new[]{"192.168.1.1","10.1.2.3","172.22.0.1","94.140.14.14"})
+{
+    var custom = DnsCatalog.Custom(input)!;
+    Check(custom.Custom && custom.Address(true)==input && !custom.UseHttps(true) &&
+        custom == DnsCatalog.Find(custom.Id), "custom DNS address and wire format");
+}
+{
+    var mixedDnsReply = new[] { IPAddress.Parse("198.19.0.10"), IPAddress.Parse("142.250.180.14") };
+    var hosts = new System.Collections.Concurrent.ConcurrentBag<string>();
+    Check(!await DnsCheck.VerifySystemAsync(default, ["discord.com","not-a-probe.local"], (host, _) =>
+    {
+        hosts.Add(host);
+        return Task.FromResult(host == "discord.com" ? mixedDnsReply : mixedDnsReply[1..]);
+    }), "DNS rollback on a mixed answer for the previously failing service");
+    Check(hosts.Contains("www.youtube.com") && hosts.Count(h => h == "discord.com")==3 &&
+          !hosts.Contains("not-a-probe.local"), "post-switch checks stay on fixed targets");
+    Check(await DnsCheck.VerifySystemAsync(default, ["x.com"], (_, _) => Task.FromResult(mixedDnsReply[1..])),
+          "verified all previously failing services");
 }
 var shaky = RunCase(3,5,0,0,0);
 shaky.Probes[0]=shaky.Probes[0] with {Unstable=true};
@@ -755,6 +795,7 @@ using (var limit = new CancellationTokenSource(5000))
         await session.WaitAsync(limit.Token);
     }
 }
+await AdaptiveChecks.Run(Check);
 MigrationChecks.Run(Check);
 string root=Directory.CreateTempSubdirectory("ZapretUI-check-").FullName;
 try
@@ -885,6 +926,195 @@ await TransferChecks.Run(Check);
 RouteChecks.Run(Check);
 await UpdateChecks.Run(Check,args);
 Console.WriteLine($"PASS: {passed} checks");
+internal static class DnsPickerFixtures
+{
+    private sealed class WireHandler(string template, byte[] question, HttpResponseMessage result) : HttpMessageHandler
+    {
+        internal int Count { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Count++;
+            var encoded = Convert.ToBase64String(question).TrimEnd('=').Replace('+','-').Replace('/','_');
+            if (request.Method != HttpMethod.Get || request.RequestUri?.AbsoluteUri != template + "?dns=" + encoded ||
+                !request.Headers.Accept.Any(h => h.MediaType == "application/dns-message"))
+                throw new InvalidDataException("unexpected DNS probe");
+            return Task.FromResult(result);
+        }
+    }
+
+    internal static async Task Run(Action<bool,string> check)
+    {
+        var catalog = DnsCatalog.All;
+        check(catalog.Select(p => p.Id).Distinct().Count() == catalog.Count &&
+              new[] { "cloudflare", "google", "quad9", "yandex" }.All(id => DnsCatalog.Find(id) != null),
+              "DNS catalog contains named providers with unique IDs");
+        check(DnsCatalog.Find(null) == null && DnsCatalog.Find("1.1.1.1") == null &&
+              DnsCatalog.Find("cloudflare/other") == null, "DNS selector rejects arbitrary addresses and IDs");
+        foreach (var p in catalog)
+        {
+            var uri = new Uri(p.Template);
+            check(DnsCatalog.Find(p.Id) == p && p.Address(false) == p.Udp && p.Address(true) == p.HttpsIp &&
+                  DnsCheck.Valid(IPAddress.Parse(p.Udp)) && DnsCheck.Valid(IPAddress.Parse(p.HttpsIp)) &&
+                  uri.Scheme == "https" && uri.Port == 443 && uri.AbsolutePath == "/dns-query" &&
+                  uri.UserInfo == "" && uri.Query == "" && uri.Fragment == "" &&
+                  (!IPAddress.TryParse(uri.Host, out var literal) || literal.Equals(IPAddress.Parse(p.HttpsIp))),
+                  "DNS public addresses and HTTPS endpoint " + p.Id);
+        }
+
+        const string domain = "www.youtube.com";
+        var query = ProbeDns.BuildDnsQuery(domain, 0);
+        byte[] Answer(params string[] addresses)
+        {
+            using var packet = new MemoryStream();
+            packet.Write([0,0,0x81,0x80,0,1,0,(byte)addresses.Length,0,0,0,0]);
+            packet.Write(query.AsSpan(12));
+            foreach (var ip in addresses)
+            {
+                packet.Write([0xc0,12,0,1,0,1,0,0,0,60,0,4]);
+                packet.Write(IPAddress.Parse(ip).GetAddressBytes());
+            }
+            return packet.ToArray();
+        }
+        const string answerIp = "142.251.152.4";
+        var valid = Answer(answerIp);
+        check(ProbeDns.ParseCheckedAnswer(valid,query,0).SequenceEqual([IPAddress.Parse(answerIp)]),
+              "DNS strict compressed A answer");
+        foreach (var (offset, replacement) in new[] { (1,1), (2,0x01), (2,0x83), (2,0x89), (3,0x83),
+                  (5,2), (7,2), (13,120), (query.Length-3,28), (query.Length+11,3) })
+        {
+            var corrupt = valid.ToArray();
+            corrupt[offset] = (byte)replacement;
+            check(ProbeDns.ParseCheckedAnswer(corrupt,query,0).Length == 0,
+                  $"DNS strict rejects invalid header, question or record {offset}/{replacement}");
+        }
+        var cut = Answer(answerIp,"8.8.8.8")[..^1];
+        check(ProbeDns.ParseCheckedAnswer(cut,query,0).Length == 0 &&
+              ProbeDns.ParseCheckedAnswer(valid[..10],query,0).Length == 0,
+              "DNS strict never credits partial answer");
+        foreach (string ip in new[] { "198.19.0.11", "0.0.0.0", "127.0.0.1", "10.0.0.1", "169.254.0.1" })
+            check(ProbeDns.ParseCheckedAnswer(Answer(answerIp,ip),query,0).Length == 0 &&
+                  ProbeDns.ParseCheckedAnswer(Answer(ip,answerIp),query,0).Length == 0,
+                  "DNS strict rejects mixed answers in either order " + ip);
+        // Offset 16 is the valid suffix youtube.com, which does not own the requested record.
+        foreach (int pointer in new[] { 0, 16, query.Length, query.Length + 2, 255 })
+        {
+            var wrongOwner = valid.ToArray();
+            wrongOwner[query.Length + 1] = (byte)pointer;
+            check(ProbeDns.ParseCheckedAnswer(wrongOwner,query,0).Length == 0,
+                  "DNS rejects wrong owner, self, forward or invalid pointer " + pointer);
+        }
+        // www.youtube.com CNAME cdn.youtube.com. A points back into CNAME RDATA.
+        byte[] alias = [..query, 0xc0,12,0,5,0,1,0,0,0,60,0,6,3,99,100,110,0xc0,16,
+                        0xc0,(byte)(query.Length + 12),..valid[(query.Length + 2)..]];
+        alias[2] = 0x81;
+        alias[3] = 0x80;
+        alias[7] = 2;
+        check(ProbeDns.ParseCheckedAnswer(alias,query,0).SequenceEqual([IPAddress.Parse(answerIp)]),
+              "DNS follows compressed CNAME chain");
+        alias[query.Length + 19] = 12;
+        check(ProbeDns.ParseCheckedAnswer(alias,query,0).Length == 0, "DNS A must belong to terminal alias");
+        alias[query.Length + 13] = 119;
+        alias[query.Length + 14] = 119;
+        alias[query.Length + 15] = 119;
+        check(ProbeDns.ParseCheckedAnswer(alias,query,0).Length == 0, "DNS self-referential CNAME rejected");
+
+        // Prime the regular resolver with a different answer. Direct probes must
+        // neither use this cache nor fall back to it when the tested endpoint fails.
+        ProbeDns.ClearCache();
+        try
+        {
+            var cachedIp = IPAddress.Parse("142.251.152.88");
+            await ProbeDns.ResolveWithStatusAsync(domain,default,(_,_) => Task.FromResult(Array.Empty<IPAddress>()),
+                (_,_) => Task.FromResult(new[] { cachedIp }));
+            foreach (var p in catalog)
+            {
+                foreach (var (status,mime,body,ok) in new[]
+                {
+                    (200,"application/dns-message",valid,true),
+                    (429,"application/dns-message",valid,false),
+                    (200,"text/html",valid,false),
+                    (200,"application/dns-message",cut,false),
+                    (200,"application/dns-message",Answer("198.19.0.13",answerIp),false)
+                })
+                {
+                    using var result = new HttpResponseMessage((HttpStatusCode)status) { Content = new ByteArrayContent(body) };
+                    result.Content.Headers.ContentType = new(mime);
+                    var handler = new WireHandler(p.Template,query,result);
+                    using var client = new DnsProbeClient(p,true,handler);
+                    var ips = await client.QueryAsync(domain,default);
+                    check(handler.Count == 1 && (ok ? ips.SequenceEqual([IPAddress.Parse(answerIp)]) : ips.Length == 0),
+                          "DNS isolated DoH status, type and wire answer " + p.Id);
+                }
+            }
+            var cached = await ProbeDns.ResolveWithStatusAsync(domain,default,(_,_) => throw new Exception("cache lost"),
+                (_,_) => throw new Exception("unexpected DNS fallback"));
+            check(cached.UsedFallback && cached.Addresses.SequenceEqual([cachedIp]),"DNS comparison preserves fallback cache");
+        }
+        finally { ProbeDns.ClearCache(); }
+
+        var hosts = DnsBenchmark.Hosts.ToArray();
+        check(hosts.Length == 6 && hosts.Distinct().Count() == hosts.Length && hosts.Contains("googlevideo.com") &&
+              StrategyTester.TransferTargets.All(t => hosts.Contains(new Uri(t.Url).Host)) && DnsBenchmark.Attempts == 12,
+              "DNS two rounds for all test targets plus video CDN");
+        var provider = DnsCatalog.Find("google")!;
+        static Task<IPAddress[]> Reply(params IPAddress[] ips) => Task.FromResult(ips);
+        IPAddress Address(string host) => IPAddress.Parse("142.251.152." + (10 + Array.IndexOf(hosts,host)));
+        Task<DnsScore> Measure(Func<string,Task<IPAddress[]>> fixture) =>
+            DnsBenchmark.MeasureAsync(provider, true, default, (host,_) => fixture(host));
+        var calls = new List<string>();
+        var healthy = await Measure(host => { calls.Add(host); return Reply(Address(host)); });
+        check(healthy.Eligible && !healthy.Suspicious && healthy.Covered == 6 && healthy.Replies == 12 &&
+              healthy.Missed.Length == 0 && healthy.MedianMs > 0 && healthy.TailMs >= healthy.MedianMs &&
+              calls.SequenceEqual(hosts.Concat(hosts)), "DNS two complete independent rounds");
+        var system = await DnsBenchmark.MeasureAsync(null, false, default, (host,_) => Reply(Address(host)));
+        check(system.Replies == 12 && !system.Eligible && DnsBenchmark.Best([system]) == null,
+              "DNS Windows reference cannot be proposed as a provider");
+
+        int failures = 0;
+        var once = await Measure(host => host == domain && failures++ == 0 ?
+            throw new SocketException((int)SocketError.TimedOut) : Reply(Address(host)));
+        check(!once.Eligible && once.Replies == 11 && once.Covered == 6 && once.Missed.SequenceEqual([domain]),
+              "DNS one lost reply disqualifies despite full coverage");
+        int index = 0;
+        var twice = await Measure(host => index++ < 2 ? throw new HttpRequestException() : Reply(Address(host)));
+        check(!twice.Eligible && twice.Replies == 10 && twice.Covered == 6 && twice.Missed.Length == 2,
+              "DNS two losses with full coverage disqualify");
+        var offline = await Measure(_ => throw new OperationCanceledException());
+        check(!offline.Eligible && offline.Replies == 0 && offline.Missed.Length == 6 &&
+              offline.MedianMs == 0 && offline.TailMs == 0, "DNS no samples cannot win as zero latency");
+        var blocked = await Measure(_ => Reply(IPAddress.Parse(answerIp)));
+        check(blocked.Suspicious && !blocked.Eligible, "DNS identical public block page on unrelated hosts");
+        var mixed = await Measure(host => host == domain ? Reply(Address(host),IPAddress.Loopback) : Reply(Address(host)));
+        check(!mixed.Eligible && mixed.Covered == 5 && mixed.Replies == 10 && mixed.Missed.SequenceEqual([domain]),
+              "DNS invalid IP invalidates entire sample");
+        int syntheticCount = 0;
+        var fake = await Measure(host => host == domain && syntheticCount++ == 0 ?
+            Reply(Address(host),IPAddress.Parse("198.18.0.42")) : Reply(Address(host)));
+        check(!fake.Eligible && fake.Suspicious && fake.Replies == 11, "DNS single synthetic mixed answer disqualifies");
+
+        var fast = once with { MedianMs = 1, TailMs = 1 };
+        var reliable = healthy with { MedianMs = 50, TailMs = 150 };
+        var spiky = healthy with { MedianMs = 10, TailMs = 300 };
+        var tied = reliable with { Provider = DnsCatalog.Find("cloudflare") };
+        check(DnsBenchmark.Best([offline,blocked,system,twice,fake]) == null &&
+              DnsBenchmark.Best([fast,reliable]) == reliable && DnsBenchmark.Best([spiky,reliable]) == reliable &&
+              DnsBenchmark.Best([tied,reliable]) == tied && DnsBenchmark.Best([reliable,tied]) == tied,
+              "DNS rank prioritizes completeness then weighted latency and deterministic ID");
+        using var cancel = new CancellationTokenSource();
+        int started = 0;
+        try
+        {
+            await DnsBenchmark.MeasureAsync(provider,false,cancel.Token,(host,_) =>
+            {
+                if (++started == 2) cancel.Cancel();
+                return Reply(Address(host));
+            });
+            check(false,"DNS cancellation should propagate");
+        }
+        catch (OperationCanceledException) { check(started == 2, "DNS cancellation stops at first pair"); }
+    }
+}
+
 sealed class FakeHandler(string body):HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct) =>
