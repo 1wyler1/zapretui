@@ -6,11 +6,14 @@ using System.Text.Json.Serialization;
 
 namespace ZapretUI.Services;
 
-internal enum Operation { Status = 1, Start, Stop, Desktop, ClearDesktop, DnsStatus, DnsEnable, DnsRestore }
+// A distinct operation prevents an older 1.1.4 service from silently installing a
+// system-wide adapter when the new client requests only per-application routing.
+internal enum Operation { Status = 1, Start, Stop, Desktop, ClearDesktop, DnsStatus, DnsEnable, DnsRestore, TunnelStart, TunnelStop, TunnelStatus, AppRouterStart }
 internal enum DnsState { Idle, Active, AlreadySet, NoAdapter, Changed, Failed, RestorePending, Unsupported, PreviousAdapter }
 internal sealed record BrokerRequest(Operation Action, string? Code=null, AdaptivePlan? Plan=null,
     bool Game=false, bool Telegram=false, byte[][]? Lists=null, bool OpenAI=false, bool Gemini=false, int Xray=0,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? DnsId=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? DnsId=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] TunnelRequest? Tunnel=null);
 internal sealed record BrokerReply(int Pid=0, string? Error=null, int? Exit=null, string[]? Logs=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DnsState? Dns=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? DnsId=null);

@@ -1,0 +1,11 @@
+• AI Services теперь называется VPN. Подключайте отдельные сервисы, группы сайтов и программы Windows или включайте полный VPN. При обрыве возможен переход на прямое подключение.
+• Сравнивайте скорость и задержку серверов без отключения VPN. При неудачной смене сервера или режима ZapretUI попробует вернуть прежнее подключение.
+• Исправили ошибку «Нет подключения к Интернету» на YouTube при сбое DNS. Улучшили обработку задержек при переключении роликов.
+• DNS можно выбрать вручную до проверки. Результаты теста сохраняют ваш выбор.
+
+English
+
+• AI Services is now VPN. Choose services, site groups and Windows apps or enable Full VPN. A dropped connection can revert to a direct route.
+• Compare server speed and latency while connected. If switching servers or modes fails, ZapretUI tries to restore the previous connection.
+• Fixed a DNS-related YouTube offline error and improved recovery when switching videos.
+• Choose a DNS server before testing. Test results preserve your selection.

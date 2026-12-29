@@ -131,9 +131,19 @@ public partial class MainWindow
             SaveHint.Text = UiText.Get("Изменения сохранены");
             SaveHint.Foreground = Accent;
             bool running = _runner.IsRunning;
-            SyncVideo(running);
-            if (running && _settings.YouTubeRelayEnabled && _video == null)
-                _tray?.ShowBalloonTip(4000, "ZapretUI", UiText.Get("Прокси YouTube не включился. Проверьте журнал."), Forms.ToolTipIcon.Warning);
+            if (!SyncVideo(running))
+            {
+                _settings.YouTubeRelayEnabled = old;
+                SaveHint.Text = SaveCurrentSettings()
+                    ? VpnText("Прокси YouTube не изменён. Проверьте журнал.", "YouTube proxy unchanged. Check the log.")
+                    : UiText.Get("Не удалось сохранить");
+                SaveHint.Foreground = Amber;
+                _tray?.ShowBalloonTip(4000, "ZapretUI", SaveHint.Text, Forms.ToolTipIcon.Warning);
+            }
+            else if (running && _settings.YouTubeRelayEnabled && _video == null)
+                _tray?.ShowBalloonTip(4000, "ZapretUI", VpnText(
+                    "Прокси YouTube не запущен. Видеосерверы исключены в «Доменах».",
+                    "YouTube proxy did not start. Video servers are excluded in Domains."), Forms.ToolTipIcon.Info);
             else if (!running)
                 AppendLog(UiText.Get("[YT] Настройка YouTube сохранена до следующего запуска стратегии."));
         }

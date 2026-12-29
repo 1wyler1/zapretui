@@ -1,0 +1,53 @@
+VPN
+
+• AI Services теперь называется «VPN». В режиме «Выборочно» можно подключить к VPN сервисы, группы сайтов и программы Windows по пути к EXE.
+• Gemini работает отдельно. Его переключатель больше не подключает Antigravity к VPN. Ваш выбор Gemini сохранится при обновлении.
+• При выборе EXE виртуальный адаптер больше не включается. Учитываются полный путь, пользователь и сеанс Windows.
+• Перед проверкой стратегий и DNS приложение предложит отключить полный VPN, если он активен.
+• В режиме «Полный VPN» интернет-трафик TCP и UDP всех приложений идёт через виртуальный адаптер. До смены маршрутов ZapretUI проверяет загрузку 1 КБ с Cloudflare. Выбор сайтов и программ сохраняется.
+• Старый список доменов перенесён в группу «Мои сайты». Каждую группу можно включать и выключать отдельно.
+
+Серверы
+
+• Задержку и скорость загрузки можно проверять при работающем VPN. Доступны тест одного сервера или всей группы и сортировка по скорости. На один сервер расходуется около 2 МБ плюс служебный трафик.
+• Перед переключением ZapretUI проверяет новый сервер. Если соединение после смены не подтвердилось, программа пытается вернуть прежний сервер и сообщает результат.
+
+Локальный прокси YouTube
+
+• Локальный прокси теперь определяет адрес страницы YouTube и при сбое DNS обращается к резервному серверу. Настройки DNS Windows остаются прежними. При активном VPN для отдельных приложений адрес страницы по-прежнему определяет браузер.
+• При переключении роликов прокси учитывает, сколько времени заняли подключение и ответ видеосервера. Если передача оборвалась на части ответа, браузер сможет повторить запрос.
+• Одновременные обращения к одному видеосерверу используют общий запрос DNS. В диагностике видны состояние прокси и причины задержек за текущий сеанс.
+• Если два видеосервера подряд перестали отвечать, плеер получает одну дополнительную попытку с первым сервером. После повторных задержек проверка стратегий может учесть недавнее подключение к видеосерверу.
+
+DNS
+
+• Cloudflare, Google, Quad9, Яндекс DNS и свой IPv4 можно выбрать сразу. Рекомендация после теста не заменяет ручной выбор.
+• При смене DNS проверяется доступность нескольких сайтов. Если новый сервер не отвечает, приложение пытается вернуть прежний DNS.
+
+English
+
+VPN
+
+• AI Services is now called VPN. Selective mode lets you choose services, site groups and Windows apps by their EXE path.
+• Gemini has its own switch and no longer routes Antigravity through the VPN. Your Gemini selection is preserved when you update.
+• Selecting an EXE no longer enables a system-wide adapter. The app filter matches the full path, Windows user and session.
+• Switching off Full VPN is required to test your connection with strategy and DNS checks.
+• Full VPN routes internet TCP and UDP traffic from all apps through a virtual adapter. ZapretUI tests a 1 KB download from Cloudflare before changing routes. Your selections are kept.
+• Existing domains move to My sites. Site groups can be switched on or off independently.
+
+Servers
+
+• Test latency and download speed while connected. Test one server or an entire group, then sort by speed. Allow about 2 MB per server plus network overhead.
+• ZapretUI checks the new server before switching. If the connection fails verification after the switch, it tries to reconnect to the previous server and reports the result.
+
+Local YouTube proxy
+
+• The local proxy now resolves the YouTube page address and uses a backup resolver if DNS fails. Windows DNS settings stay unchanged. With per-app VPN active, the browser still resolves the page address.
+• When you switch videos, the proxy adjusts its timeout using connection and server response times. If a partial response stalls, the browser can retry the request.
+• Simultaneous connections to the same video host share a DNS lookup. Diagnostics show the proxy status and delays observed during the current session.
+• If two video hosts stall in a row, the player gets one extra chance to reconnect to the first. After repeated stalls, strategy tests can check a recent video connection.
+
+DNS
+
+• Choose Cloudflare, Google, Quad9, Yandex DNS or a custom IPv4 address without a test. Recommendations respect your manual choice.
+• After switching DNS, ZapretUI checks several domains. If the new resolver fails, it tries to restore the previous DNS settings.

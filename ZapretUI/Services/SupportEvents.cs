@@ -17,7 +17,7 @@ internal sealed class SupportEvents
             Has("[AI_PROXY") ? "AI_PROXY" :
             Has("[AI_DESKTOP") ? "AI_DESKTOP" :
             Has("[AI_CORE") ? "AI_CORE" :
-            Has("AG_LS_PROXY") ? "AI_PROXY_OVERRIDE" :
+            Has("[AI_ADAPTER") ? "VPN_ADAPTER" :
             Has("[DNS]") ? "DNS_NOTICE" :
             Has("[TG-WS]") && (Has("прямой TCP") || Has("direct TCP") && !Has("timed out")) ? "TG_TCP_FALLBACK" :
             Has("[TG-WS]") && (Has("Разрыв") || Has("session closed") || Has("session interrupted")) ? "TG_DISCONNECT" :

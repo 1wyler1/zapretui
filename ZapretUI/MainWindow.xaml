@@ -498,12 +498,12 @@
             </Button>
                             <Border Height="1" Background="{DynamicResource ThemeEdge}" Margin="10,10,10,4"/>
                             <TextBlock Text="{ui:Loc 'СЕРВИСЫ'}" Style="{StaticResource SideLabel}"/>
-                            <Button x:Name="GeminiButton" Style="{StaticResource Nav}" Click="GeminiButton_Click" AutomationProperties.Name="AI Services" >
+                            <Button x:Name="GeminiButton" Style="{StaticResource Nav}" Click="GeminiButton_Click" AutomationProperties.Name="VPN" >
                 <StackPanel Orientation="Horizontal">
                     <Path Data="{StaticResource AiIcon}" Width="21" Height="21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
                     <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="AI Services"/>
-                        <TextBlock x:Name="GeminiState" Text="{ui:Loc 'VPN для сайтов и ИИ'}" FontSize="11" Foreground="#81949C" FontWeight="Normal"/>
+                        <TextBlock Text="VPN"/>
+                        <TextBlock x:Name="GeminiState" Text="{ui:Loc 'Для сайтов и программ'}" FontSize="11" Foreground="#81949C" FontWeight="Normal"/>
                     </StackPanel>
                 </StackPanel>
             </Button>
@@ -647,9 +647,9 @@
                         <StackPanel MaxWidth="488" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                                 <Path Data="M10,0 C11,6 14,9 20,10 C14,11 11,14 10,20 C9,14 6,11 0,10 C6,9 9,6 10,0 Z" Fill="{DynamicResource ThemeAccent}" Margin="0,0,9,0"/>
-                                <TextBlock Text="AI Services" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center"/>
+                                <TextBlock Text="VPN" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center"/>
                             </StackPanel>
-                            <TextBlock Text="{ui:Loc 'Как подключить VPN для нейросетей'}" FontSize="23" FontWeight="SemiBold" Margin="0,8,0,4" TextWrapping="Wrap"/>
+                            <TextBlock Text="{ui:Loc 'Подключение VPN'}" FontSize="23" FontWeight="SemiBold" Margin="0,8,0,4" TextWrapping="Wrap"/>
                             <DockPanel Margin="0,18,0,0">
                                 <Border CornerRadius="10" Background="{DynamicResource ThemeTint}" Width="34" Height="34" VerticalAlignment="Top" Margin="0,1,14,0">
                                     <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE8D7;" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
@@ -664,8 +664,8 @@
                                     <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE73E;" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                                 </Border>
                                 <StackPanel>
-                                    <TextBlock Text="{ui:Loc 'Выберите сервисы и сайты'}" FontSize="15" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{ui:Loc 'Выберите сервер и сервисы или добавьте свои домены. Нажмите «Подключить».'}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,4,0,0" Foreground="#B1C0CE"/>
+                                    <TextBlock Text="{ui:Loc 'Выберите режим'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'В выборочном режиме добавьте сайты, приложения или выберите нейросети. Полный VPN направляет интернет-трафик всех программ через сервер.'}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,4,0,0" Foreground="#B1C0CE"/>
                                 </StackPanel>
                             </DockPanel>
                             <DockPanel Margin="0,18,0,0">
@@ -673,8 +673,8 @@
                                     <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE774;" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                                 </Border>
                                 <StackPanel>
-                                    <TextBlock Text="{ui:Loc 'Остальной трафик'}" FontSize="15" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{ui:Loc 'Для остальных сайтов и приложений продолжит действовать запущенная стратегия Zapret. Если она выключена, трафик пойдёт обычным путём.'}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,4,0,0" Foreground="#B1C0CE"/>
+                                    <TextBlock Text="{ui:Loc 'Виртуальный адаптер'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'Для отдельных программ используется WinDivert. Только полный VPN включает адаптер Wintun и меняет маршруты Windows. Перед его запуском отключите другие полные VPN.'}" TextWrapping="Wrap" FontSize="14" LineHeight="20" Margin="0,4,0,0" Foreground="#B1C0CE"/>
                                 </StackPanel>
                             </DockPanel>
                             <Button x:Name="AiNoticeOk" Content="{ui:Loc 'ОК'}" Style="{StaticResource Primary}" FontSize="15" Height="42" Margin="0,24,0,0" Click="AiNoticeOk_Click"/>
@@ -711,15 +711,19 @@
                                     </Border>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,6,0">
                                         <TextBlock ai:AiServerView.Caption="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="#F3F7FA" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
-                                        <TextBlock Margin="0,1,0,0" FontSize="11.5" Foreground="#91A3B2" TextTrimming="CharacterEllipsis"><Run Text="{Binding Protocol,Mode=OneWay}" Foreground="{DynamicResource ThemeHighlight}"/><Run Text="   ·   "/><Run Text="{Binding Details,Mode=OneWay}"/></TextBlock>
+                                        <TextBlock Margin="0,1,0,0" FontSize="11.5" Foreground="#91A3B2" TextTrimming="CharacterEllipsis"><Run Text="{Binding ActiveText,Mode=OneWay}" Foreground="#3DD6A1"/><Run Text="{Binding Protocol,Mode=OneWay}" Foreground="{DynamicResource ThemeHighlight}"/><Run Text="   ·   "/><Run Text="{Binding Details,Mode=OneWay}"/></TextBlock>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{ui:Loc 'Время TCP-подключения к серверу. Н/д — соединение не установлено за 3,5 с.'}">
-                                        <Ellipse Height="7" Width="7" Fill="{Binding Signal}" Margin="0,1,7,0"/>
-                                        <TextBlock Text="{Binding Latency}" FontSize="13" Foreground="{Binding Signal}"/>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" ToolTip="{ui:Loc 'Время TCP-подключения к серверу. Н/д — соединение не установлено за 3,5 с.'}">
+                                            <Ellipse Height="7" Width="7" Fill="{Binding Signal}" Margin="0,1,7,0"/>
+                                            <TextBlock Text="{Binding Latency}" FontSize="13" Foreground="{Binding Signal}"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="SpeedLabel" Text="{Binding Speed}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeHighlight}" HorizontalAlignment="Right" ToolTip="{Binding SpeedHint}"/>
                                     </StackPanel>
                                 </Grid>
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding Flag}" Value="{x:Null}"><Setter TargetName="World" Property="Visibility" Value="Visible"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Speed}" Value=""><Setter TargetName="SpeedLabel" Property="Visibility" Value="Collapsed"/></DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
                         </Border.Resources>
@@ -761,8 +765,11 @@
                                         <TextBlock FontSize="21" FontWeight="SemiBold" Foreground="#F3F8FA">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
-                                                    <Setter Property="Text" Value="{ui:Loc 'VPN для сайтов и ИИ'}"/>
+                                                    <Setter Property="Text" Value="{ui:Loc 'Для сайтов и программ'}"/>
                                                     <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Visibility, ElementName=FullModeInfo}" Value="Visible"><Setter Property="Text" Value="{ui:Loc 'Полный VPN для Windows'}"/></DataTrigger>
+                                                        <DataTrigger Binding="{Binding Visibility, ElementName=AiList}" Value="Visible"><Setter Property="Text" Value="{ui:Loc 'VPN-сервер'}"/></DataTrigger>
+                                                        <DataTrigger Binding="{Binding Visibility, ElementName=VpnAppsPage}" Value="Visible"><Setter Property="Text" Value="{ui:Loc 'Приложения Windows'}"/></DataTrigger>
                                                         <DataTrigger Binding="{Binding Visibility, ElementName=VpnSitesPage}" Value="Visible"><Setter Property="Text" Value="{ui:Loc 'Сайты через VPN'}"/></DataTrigger>
                                                         <DataTrigger Binding="{Binding Visibility, ElementName=AiImport}" Value="Visible"><Setter Property="Text" Value="{ui:Loc 'Импорт VPN'}"/></DataTrigger>
                                                     </Style.Triggers>
@@ -774,40 +781,177 @@
                                             <TextBlock x:Name="AiState" Style="{StaticResource AiLabel}" FontSize="12" Text="{ui:Loc 'Отключено'}"/>
                                         </StackPanel>
                                     </StackPanel>
+                                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,66,0" CornerRadius="9" Padding="3" BorderThickness="1" BorderBrush="{DynamicResource ThemeLine}" Background="{DynamicResource ThemePanel}" Visibility="{Binding Visibility, ElementName=AiHome}">
+                                        <UniformGrid Rows="1" Columns="2" Width="244">
+                                            <Button x:Name="VpnSelective" Style="{StaticResource AiButton}" Content="{ui:Loc 'Выборочно'}" Height="31" Padding="6,0" FontSize="13" Click="VpnMode_Click"/>
+                                            <Button x:Name="VpnFull" Style="{StaticResource AiButton}" Content="{ui:Loc 'Полный VPN'}" Height="31" Padding="6,0" FontSize="13" Click="VpnMode_Click"/>
+                                        </UniformGrid>
+                                    </Border>
                                     <Button HorizontalAlignment="Right" Margin="0,0,14,0" Style="{StaticResource AiButton}" Width="34" Height="34" Padding="0" ToolTip="{ui:Loc 'Назад'}" Click="AiBack_Click">
                                         <Path Data="M8,2 L2,8 8,14 M2,8 H16" Stroke="#B9C7D2" StrokeThickness="1.5" StrokeLineJoin="Round" Stretch="Uniform" Width="16"/>
                                     </Button>
                                 </Grid>
                             </Border>
                             <Grid Grid.Row="1" x:Name="VpnSitesPage" Visibility="Collapsed" Margin="0,4,0,0">
+                                <Grid.Resources>
+                                    <Style x:Key="GroupEditorFrame" TargetType="Border">
+                                        <Setter Property="CornerRadius" Value="8"/>
+                                        <Setter Property="Background" Value="{DynamicResource ThemePanel}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemeLine}"/>
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                        <Setter Property="Padding" Value="12,9"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeFocus}"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                    <Style x:Key="GroupEditor" TargetType="TextBox" BasedOn="{StaticResource Editor}">
+                                        <Setter Property="FontSize" Value="14"/>
+                                        <Setter Property="FontFamily" Value="Segoe UI"/>
+                                        <Setter Property="Padding" Value="0"/>
+                                    </Style>
+                                </Grid.Resources>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
-                                <StackPanel Margin="0,0,0,12">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{ui:Loc 'Например, example.org'}" Foreground="{DynamicResource ThemeNote}" FontSize="13" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{ui:Loc 'Свои домены'}" FontWeight="SemiBold" FontSize="17"/>
-                                    </DockPanel>
-                                    <TextBlock Text="{ui:Loc 'По одному домену или ссылке на строку. Через VPN пойдёт весь сайт с поддоменами, включая все его страницы. Сохраняется только домен.'}"
-                                               TextWrapping="Wrap" Margin="0,5,0,0" Foreground="{DynamicResource ThemeNote}"/>
-                                </StackPanel>
-                                <Border Grid.Row="1" CornerRadius="10" Background="{DynamicResource ThemePanel}" BorderThickness="1" Padding="14,12">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="BorderBrush" Value="{DynamicResource ThemeLine}"/>
-                                            <Style.Triggers>
-                                                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ThemeFocus}"/></Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBox x:Name="VpnSiteInput" Style="{StaticResource Editor}" AcceptsReturn="True" TextWrapping="NoWrap"
-                                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
-                                             Padding="0" FontSize="14" FontFamily="Segoe UI" AutomationProperties.Name="{ui:Loc 'Свои домены'}"/>
-                                </Border>
-                                <DockPanel Grid.Row="2" Margin="0,12,0,0">
-                                    <Button DockPanel.Dock="Right" x:Name="SaveVpnSites" Style="{StaticResource AiButton}" Click="SaveVpnSites_Click" Content="{ui:Loc 'Сохранить список'}" Foreground="{DynamicResource ThemeHighlight}" Margin="12,0,0,0"/>
-                                    <TextBlock Text="{ui:Loc 'Для браузеров с системным прокси Windows. HTTPS и WSS, порт 443.'}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource ThemeNote}" FontSize="12"/>
+                                <DockPanel Margin="0,0,0,12">
+                                    <Button x:Name="AddVpnGroup" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Click="AddVpnGroup_Click"
+                                            Foreground="{DynamicResource ThemeHighlight}" Padding="12,7" Margin="12,0,0,0"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="GroupHeading" FontSize="17" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="GroupDescription" Foreground="{DynamicResource ThemeNote}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="12"/>
+                                    </StackPanel>
                                 </DockPanel>
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="3*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ListBox x:Name="VpnGroupList" Background="Transparent" BorderThickness="0" Padding="0"
+                                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto" SelectionChanged="VpnGroup_Changed">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Cursor" Value="Hand"/>
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <Border x:Name="Row" Padding="12,9" Margin="0,0,4,6" CornerRadius="8"
+                                                                    BorderThickness="1" Background="{DynamicResource ThemePanel}"
+                                                                    BorderBrush="{DynamicResource ThemeLine}">
+                                                                <ContentPresenter/>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsSelected" Value="True">
+                                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource ThemeTint}"/>
+                                                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ThemeFocus}"/>
+                                                                </Trigger>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/>
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel>
+                                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="8,0,0,0"
+                                                              IsChecked="{Binding Enabled, Mode=OneWay}" Click="VpnGroupToggle_Click"
+                                                              AutomationProperties.Name="{Binding Title}" ToolTip="{Binding ToggleHint}"/>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" Foreground="#F4F6F8" FontWeight="SemiBold"
+                                                                   FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                                        <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,3,0,0"
+                                                                   Foreground="{DynamicResource ThemeNote}" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <Grid Grid.Column="2" x:Name="VpnGroupEditor">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button x:Name="DeleteVpnGroup" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Padding="10,4"
+                                                    FontSize="12" Click="DeleteVpnGroup_Click"/>
+                                            <TextBlock x:Name="VpnGroupLabel" Style="{StaticResource AiLabel}"/>
+                                        </DockPanel>
+                                        <Border Grid.Row="1" Style="{StaticResource GroupEditorFrame}">
+                                            <TextBox x:Name="VpnGroupName" Style="{StaticResource GroupEditor}" MaxLength="40" TextChanged="VpnGroupName_Changed"
+                                                     AutomationProperties.Name="{Binding Text, ElementName=VpnGroupLabel}" VerticalScrollBarVisibility="Disabled"/>
+                                        </Border>
+                                        <DockPanel Grid.Row="2" Margin="0,12,0,6">
+                                            <TextBlock DockPanel.Dock="Right" x:Name="VpnDomainCount" Foreground="{DynamicResource ThemeNote}" VerticalAlignment="Center" FontSize="12"/>
+                                            <TextBlock Text="{ui:Loc 'Свои домены'}" Style="{StaticResource AiLabel}"/>
+                                        </DockPanel>
+                                        <Border Grid.Row="3" Style="{StaticResource GroupEditorFrame}">
+                                            <Grid>
+                                                <TextBlock x:Name="VpnExample" IsHitTestVisible="False" Foreground="#899AA9"
+                                                           Padding="2,1" FontSize="14" Text="example.org&#x0a;news.example.net" LineHeight="21">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=VpnSiteInput}" Value="True">
+                                                                    <Setter Property="Opacity" Value="0"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBox x:Name="VpnSiteInput" Style="{StaticResource GroupEditor}" AcceptsReturn="True" TextWrapping="NoWrap"
+                                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                                         AutomationProperties.Name="{ui:Loc 'Свои домены'}"/>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock x:Name="VpnGroupEmpty" Grid.ColumnSpan="3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="Collapsed" TextAlignment="Center" TextWrapping="Wrap" FontSize="15" Foreground="{DynamicResource ThemeNote}"/>
+                                </Grid>
+                                <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                                    <Button DockPanel.Dock="Right" x:Name="SaveVpnSites" Style="{StaticResource AiAccent}"
+                                            Click="SaveVpnSites_Click" MinWidth="120" Margin="12,0,0,0" Padding="16,10"/>
+                                    <TextBlock x:Name="GroupFeedback" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </Grid>
+                            <Grid Grid.Row="1" x:Name="VpnAppsPage" Visibility="Collapsed" Margin="0,5,0,0">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <DockPanel>
+                                    <Button x:Name="AddVpnApp" DockPanel.Dock="Right" Content="{ui:Loc 'Добавить EXE'}" Click="AddVpnApp_Click" Style="{StaticResource AiButton}" Foreground="{DynamicResource ThemeHighlight}" Padding="15,8"/>
+                                    <TextBlock x:Name="VpnAppCount" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16"/>
+                                </DockPanel>
+                                <TextBlock Grid.Row="1" Text="{ui:Loc 'Выберите EXE и перезапустите программу. VPN применяется к новым подключениям выбранных процессов. Локальные прокси и DNS сохраняют свои маршруты.'}" TextWrapping="Wrap" FontSize="13" Foreground="#ADC1CA" Margin="0,8,0,12"/>
+                                <Border Grid.Row="2" CornerRadius="10" BorderBrush="{DynamicResource ThemeLine}" BorderThickness="1" Background="{DynamicResource ThemePanel}">
+                                    <Grid>
+                                        <StackPanel x:Name="NoVpnApps" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12">
+                                            <Path Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.6" Data="M0,0 H32 V20 H0 Z M16,20 V27 M8,27 H24" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="{ui:Loc 'Пока нет приложений'}" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,12,0,5" FontSize="15"/>
+                                            <TextBlock Text="{ui:Loc 'Здесь появятся программы, которые будут использовать VPN.'}" HorizontalAlignment="Center" FontSize="13" Foreground="#ADC1CA" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl x:Name="VpnAppsList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Padding="14,10" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ThemeLine}">
+                                                            <DockPanel>
+                                                                <Button DockPanel.Dock="Right" Style="{StaticResource AiButton}" Tag="{Binding Path}" Click="RemoveVpnApp_Click" FontSize="12" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource ThemeHighlight}" Content="{ui:Loc 'Убрать'}" Padding="12,6"/>
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding Path}" FontSize="12" ToolTip="{Binding Path}" TextTrimming="CharacterEllipsis" Foreground="#ADC1CA"/>
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                                <Button Grid.Row="3" x:Name="SaveVpnApps" Content="{ui:Loc 'Сохранить выбор'}" Style="{StaticResource AiAccent}" Height="41" Margin="0,12,0,0" Click="SaveVpnApps_Click"/>
                             </Grid>
                             <Grid Grid.Row="1" x:Name="AiHome">
                                 <Grid.RowDefinitions>
@@ -835,7 +979,7 @@
                                         </DockPanel>
                                     </Grid>
                                 </Button>
-                                <Grid Grid.Row="2" Margin="0,9,0,0">
+                                <Grid x:Name="SelectiveModeInfo" Grid.Row="2" Margin="0,9,0,0">
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <DockPanel Margin="0,0,0,5">
                                         <TextBlock x:Name="SiteCount" DockPanel.Dock="Right" Style="{StaticResource AiLabel}" Foreground="{DynamicResource ThemeHighlight}"/>
@@ -877,20 +1021,42 @@
                                             </Style>
                                         </UniformGrid.Resources>
                                     </UniformGrid>
-                                    <Button Grid.Row="2" x:Name="OpenVpnSites" Style="{StaticResource AiButton}" Margin="0,7,0,12" Padding="18,0" Height="62" FontSize="14"
-                                            HorizontalContentAlignment="Stretch" Background="{DynamicResource ThemeTint}" BorderBrush="{DynamicResource ThemeFocus}"
-                                            AutomationProperties.Name="{ui:Loc 'Сайты через VPN'}" Click="OpenVpnSites_Click">
-                                        <DockPanel VerticalAlignment="Center">
-                                            <Grid DockPanel.Dock="Left" Width="21" Height="21" Margin="0,0,13,0">
-                                                <Path Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.5" StrokeLineJoin="Round"
-                                                      Data="M10.5,1.5 A9,9 0 1 0 10.5,19.5 A9,9 0 1 0 10.5,1.5 M10.5,1.5 C5,6 5,15 10.5,19.5 C16,15 16,6 10.5,1.5 M1.5,10.5 H19.5"/>
-                                            </Grid>
-                                            <Path DockPanel.Dock="Right" Data="M0,0 L5,5 0,10" Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.6" VerticalAlignment="Center" Margin="12,0,2,0"/>
-                                            <TextBlock DockPanel.Dock="Right" x:Name="VpnSiteAction" Foreground="{DynamicResource ThemeHighlight}" VerticalAlignment="Center"/>
-                                            <TextBlock FontSize="16" Text="{ui:Loc 'Сайты через VPN'}" VerticalAlignment="Center"/>
-                                        </DockPanel>
-                                    </Button>
+                                    <UniformGrid Grid.Row="2" Columns="2" Margin="-4,7,-4,12">
+                                        <Button x:Name="OpenVpnSites" Style="{StaticResource AiButton}" Margin="4,0" Padding="13,0" Height="60" HorizontalContentAlignment="Stretch" Background="{DynamicResource ThemeTint}" BorderBrush="{DynamicResource ThemeFocus}" AutomationProperties.Name="{ui:Loc 'Группы сайтов'}" Click="OpenVpnSites_Click">
+                                            <DockPanel VerticalAlignment="Center">
+                                                <Path DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,12,0" Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M10.5,1.5 A9,9 0 1 0 10.5,19.5 A9,9 0 1 0 10.5,1.5 M10.5,1.5 C5,6 5,15 10.5,19.5 C16,15 16,6 10.5,1.5 M1.5,10.5 H19.5"/>
+                                                <Path DockPanel.Dock="Right" Data="M0,0 L5,5 0,10" Stroke="{DynamicResource ThemeNote}" StrokeThickness="1.6" VerticalAlignment="Center" Margin="9,0,2,0"/>
+                                                <StackPanel>
+                                                    <TextBlock FontSize="14" Text="{ui:Loc 'Группы сайтов'}"/>
+                                                    <TextBlock x:Name="VpnSiteAction" Foreground="{DynamicResource ThemeHighlight}" FontSize="12" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Button>
+                                        <Button x:Name="OpenVpnApps" Style="{StaticResource AiButton}" Margin="4,0" Padding="13,0" Height="60" HorizontalContentAlignment="Stretch" Background="{DynamicResource ThemeTint}" BorderBrush="{DynamicResource ThemeFocus}" AutomationProperties.Name="{ui:Loc 'Приложения Windows'}" Click="OpenVpnApps_Click">
+                                            <DockPanel VerticalAlignment="Center">
+                                                <Path DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,12,0" Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M1,3 H20 V16 H1 Z M10.5,16 V20 M5,20 H16"/>
+                                                <Path DockPanel.Dock="Right" Data="M0,0 L5,5 0,10" Stroke="{DynamicResource ThemeNote}" StrokeThickness="1.6" VerticalAlignment="Center" Margin="9,0,2,0"/>
+                                                <StackPanel>
+                                                    <TextBlock FontSize="14" Text="{ui:Loc 'Приложения Windows'}"/>
+                                                    <TextBlock x:Name="VpnAppAction" Foreground="{DynamicResource ThemeHighlight}" FontSize="12" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Button>
+                                    </UniformGrid>
                                 </Grid>
+                                <Border Grid.Row="2" x:Name="FullModeInfo" Visibility="Collapsed" CornerRadius="10" Background="{DynamicResource ThemePanel}" BorderThickness="1" BorderBrush="{DynamicResource ThemeLine}" Padding="18,12" Margin="0,12,0,12">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.6" StrokeLineJoin="Round" Data="M11,1 L20,5 V11 Q19,18 11,22 Q3,18 2,11 V5 Z M7,11 L10,14 L15,8" Margin="0,0,10,0"/>
+                                                <TextBlock Text="{ui:Loc 'Интернет через VPN'}" FontSize="17" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{ui:Loc 'Через выбранный сервер пойдут интернет-соединения всех приложений Windows по TCP и UDP. Для виртуального адаптера используются DNS Cloudflare и Quad9.'}" FontSize="13" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="18"/>
+                                            <TextBlock Text="{ui:Loc 'Перед подключением VPN проверит загрузку 1 КБ с Cloudflare. Ваш выбор сайтов и приложений сохранится.'}" Foreground="#ADC1CA" TextWrapping="Wrap" FontSize="13" LineHeight="18" Margin="0,8,0,0"/>
+                                            <TextBlock Text="{ui:Loc 'Если VPN отключится, Windows сможет вернуться к прямому подключению.'}" Foreground="{DynamicResource ThemeHighlight}" TextWrapping="Wrap" FontSize="12.5" Margin="0,11,0,0"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Border>
                                 <DockPanel x:Name="AiActions" Visibility="{Binding Visibility, ElementName=CurrentServer}" Grid.Row="4" Height="42">
                                     <Button x:Name="TestAi" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Margin="9,0,0,0" MinWidth="150" Click="TestAi_Click" Content="{ui:Loc 'Проверить'}" IsEnabled="False" ToolTip="{ui:Loc 'Проверить сайты после подключения'}"/>
                                     <Button x:Name="AiConnect" Style="{StaticResource AiButton}" FontSize="14" Click="AiConnect_Click" Content="{ui:Loc 'Подключить'}"/>
@@ -921,12 +1087,13 @@
                                 </Grid.Resources>
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                                 <DockPanel Height="36" Margin="0,0,0,14">
-                                    <Button x:Name="RefreshPing" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Content="{ui:Loc '↻  Измерить задержку'}" Click="Ping_Click" ToolTip="{ui:Loc 'Измерить задержку серверов в выбранной группе'}"/>
-                                    <Button x:Name="AddListProfile" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Margin="0,0,8,0" Click="ShowImport_Click" Content="{ui:Loc '＋  Добавить'}"/>
-                                    <Button DockPanel.Dock="Left" Style="{StaticResource AiButton}" Width="36" Padding="0" Margin="0,0,12,0" ToolTip="{ui:Loc 'Назад'}" AutomationProperties.Name="{ui:Loc 'Назад'}" Click="AiBack_Click">
+                                    <Button x:Name="SpeedAll" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Padding="12,0" Foreground="{DynamicResource ThemeHighlight}" Click="SpeedAll_Click"/>
+                                    <Button x:Name="RefreshPing" DockPanel.Dock="Right" Margin="0,0,8,0" Padding="12,0" Style="{StaticResource AiButton}" Click="Ping_Click" ToolTip="{ui:Loc 'Измерить задержку серверов в выбранной группе'}"/>
+                                    <Button x:Name="AddListProfile" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Padding="10,0" Margin="0,0,8,0" Click="ShowImport_Click" Content="{ui:Loc '＋  Добавить'}"/>
+                                    <Button x:Name="ServerBack" DockPanel.Dock="Left" Style="{StaticResource AiButton}" Width="36" Padding="0" Margin="0,0,12,0" ToolTip="{ui:Loc 'Назад'}" AutomationProperties.Name="{ui:Loc 'Назад'}" Click="AiBack_Click">
                                         <Path Data="M8,2 L2,8 8,14 M2,8 H16" Stroke="#B9C7D2" StrokeThickness="1.5" StrokeLineJoin="Round" Stretch="Uniform" Width="16"/>
                                     </Button>
-                                    <TextBlock Text="{ui:Loc 'Серверы и подписки'}" FontWeight="SemiBold" FontSize="20" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{ui:Loc 'Серверы и подписки'}" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                 </DockPanel>
                                 <Grid Grid.Row="1">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -979,7 +1146,8 @@
                                     <Grid Grid.Column="1">
                                         <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition/><RowDefinition Height="36"/></Grid.RowDefinitions>
                                         <DockPanel>
-                                            <Button x:Name="SortServers" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Padding="10,0" Margin="8,0,0,0"
+                                            <Button x:Name="SortSpeed" DockPanel.Dock="Right" Style="{StaticResource AiButton}" FontSize="12" Padding="8,0" Margin="6,0,0,0" Click="SortSpeed_Click"/>
+                                            <Button x:Name="SortServers" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Padding="8,0" Margin="6,0,0,0" FontSize="12"
                                                     Click="SortServers_Click" ToolTip="{ui:Loc 'Сначала серверы с меньшей задержкой. Нажмите ещё раз для исходного порядка.'}" Content="{ui:Loc '⇅  По задержке'}"/>
                                             <Border Style="{StaticResource Surface}" Padding="10,0,5,0">
                                                 <DockPanel>
@@ -1025,8 +1193,11 @@
                                             <TextBlock x:Name="NoMatches" Text="{ui:Loc 'Серверы не найдены'}" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#AFC2CF"/>
                                         </Grid>
                                         <DockPanel Grid.Row="2">
-                                            <Button x:Name="ServerDone" DockPanel.Dock="Right" Width="116" Style="{StaticResource AiAccent}" Content="{ui:Loc 'Готово'}" Click="AiHome_Click"/>
-                                            <Button x:Name="ForgetKey" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Foreground="#FF919B" Content="{ui:Loc 'Удалить сервер'}" Click="ForgetKey_Click" Margin="6,0,8,0" Padding="10,0"/>
+                                            <Button x:Name="ServerDone" DockPanel.Dock="Right" Width="122" Style="{StaticResource AiAccent}" Padding="6,0" FontSize="13" Content="{ui:Loc 'Готово'}" Click="ServerDone_Click"/>
+                                            <Button x:Name="SpeedOne" DockPanel.Dock="Right" Style="{StaticResource AiButton}" Padding="10,0" Margin="6,0,8,0" FontSize="12" Click="SpeedOne_Click"/>
+                                            <Button x:Name="ForgetKey" DockPanel.Dock="Right" Width="36" Style="{StaticResource AiButton}" Foreground="#FF919B" ToolTip="{ui:Loc 'Удалить сервер'}" AutomationProperties.Name="{ui:Loc 'Удалить сервер'}" Click="ForgetKey_Click" Margin="6,0,2,0" Padding="0">
+                                                <Path Data="M1,4 H17 M6,4 V1 H12 V4 M3,4 L4,17 H14 L15,4 M7,8 V13 M11,8 V13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            </Button>
                                             <TextBlock x:Name="ServerCount" Style="{StaticResource AiLabel}" TextTrimming="CharacterEllipsis"/>
                                         </DockPanel>
                                     </Grid>
@@ -1155,7 +1326,7 @@
                                     </Border>
                                     <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
                                         <TextBlock Text="{ui:Loc 'Локальный прокси YouTube'}" FontSize="13.5" FontWeight="SemiBold" Foreground="#E4EDF4"/>
-                                        <TextBlock Text="{ui:Loc 'Если видео зависает при запуске или перемотке, прокси пробует другой сервер.'}"
+                                        <TextBlock Text="{ui:Loc 'Помогает открыть YouTube при сбое DNS и сменить сервер при зависании видео.'}"
                                                    Foreground="#9BABBB" Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1277,8 +1448,8 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             </DockPanel>
-                            <DockPanel x:Name="DnsPicker" Visibility="Collapsed" Margin="18,15,18,14">
-                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                            <DockPanel x:Name="DnsPicker" Visibility="Collapsed" Margin="18,12,18,11">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                                     <Button x:Name="DnsBack" Style="{StaticResource Action}" Padding="10,8" Click="DnsBack_Click"
                                             FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" Margin="0,0,12,0"/>
                                     <Button DockPanel.Dock="Right" x:Name="DnsRunAll" Style="{StaticResource Primary}" Padding="17,10" Click="DnsRun_Click"/>
@@ -1293,6 +1464,8 @@
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" x:Name="DnsCommit" Style="{StaticResource Primary}" VerticalAlignment="Center"
                                                 Margin="12,0,0,0" Padding="16,10" Click="DnsApply_Click"/>
+                                        <Button DockPanel.Dock="Right" x:Name="DnsRestore" Style="{StaticResource Action}" VerticalAlignment="Center"
+                                                Visibility="Collapsed" Margin="10,0,0,0" Padding="12,10" Click="DnsApply_Click"/>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock x:Name="DnsVerdict" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource ThemeHighlight}"/>
                                             <TextBlock x:Name="DnsExplanation" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="12.5" Foreground="#D1DBE2"/>
@@ -1302,12 +1475,12 @@
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel Margin="1,2,6,2">
                                         <TextBlock x:Name="DnsIntro" FontSize="13" Foreground="#DCE6EF" TextWrapping="Wrap" LineHeight="18"/>
-                                        <DockPanel Margin="1,10,0,8">
+                                        <DockPanel Margin="1,6,0,6">
                                             <TextBlock x:Name="DnsCurrentCount" DockPanel.Dock="Right" FontSize="12.5" Foreground="{DynamicResource ThemeHighlight}"/>
                                             <TextBlock x:Name="DnsCurrentTitle" Foreground="#B1C6CB" FontSize="12.5" TextWrapping="Wrap"/>
                                         </DockPanel>
                                         <Grid Margin="15,3,14,5" TextElement.FontSize="12" TextElement.Foreground="#A8BAC7">
-                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="95"/><ColumnDefinition Width="100"/><ColumnDefinition Width="118"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="80"/><ColumnDefinition Width="84"/><ColumnDefinition Width="102"/><ColumnDefinition Width="99"/></Grid.ColumnDefinitions>
                                             <TextBlock x:Name="DnsServerColumn"/>
                                             <TextBlock x:Name="DnsResultsColumn" Grid.Column="1" HorizontalAlignment="Center"/>
                                             <TextBlock x:Name="DnsMedianColumn" Grid.Column="2" HorizontalAlignment="Center"/>
@@ -1315,13 +1488,13 @@
                                         <ItemsControl x:Name="DnsRows">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border Padding="14,5,13,5" CornerRadius="8" BorderThickness="1" Margin="0,0,0,5" ToolTip="{Binding Details}">
+                                                    <Border Padding="14,4,13,4" CornerRadius="8" BorderThickness="1" Margin="0,0,0,4" ToolTip="{Binding Details}">
                                                         <Border.Style>
                                                             <Style TargetType="Border">
                                                                 <Setter Property="Background" Value="{DynamicResource ThemePanel}"/>
                                                                 <Setter Property="BorderBrush" Value="{DynamicResource ThemeEdge}"/>
                                                                 <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding Winner}" Value="True">
+                                                                    <DataTrigger Binding="{Binding Selected}" Value="True">
                                                                         <Setter Property="Background" Value="{DynamicResource ThemeTint}"/>
                                                                         <Setter Property="BorderBrush" Value="{DynamicResource ThemeHighlight}"/>
                                                                     </DataTrigger>
@@ -1329,7 +1502,7 @@
                                                             </Style>
                                                         </Border.Style>
                                                         <Grid>
-                                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="95"/><ColumnDefinition Width="100"/><ColumnDefinition Width="118"/></Grid.ColumnDefinitions>
+                                                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="80"/><ColumnDefinition Width="84"/><ColumnDefinition Width="102"/><ColumnDefinition Width="99"/></Grid.ColumnDefinitions>
                                                             <StackPanel VerticalAlignment="Center">
                                                                 <StackPanel Orientation="Horizontal">
                                                                     <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"/>
@@ -1342,6 +1515,9 @@
                                                             <Button Grid.Column="3" HorizontalAlignment="Right" Content="{Binding Action}" Tag="{Binding Server}"
                                                                     IsEnabled="{Binding Ready}" Style="{StaticResource Action}" FontSize="12.5" MinWidth="96" Padding="10,7"
                                                                     AutomationProperties.Name="{Binding ActionName}" Click="DnsRun_Click"/>
+                                                            <Button Grid.Column="4" x:Name="DnsPick" HorizontalAlignment="Right" Content="{Binding Pick}" Tag="{Binding Server}"
+                                                                    IsEnabled="{Binding Ready}" Style="{StaticResource Action}" FontSize="12.5" MinWidth="90" Padding="8,7"
+                                                                    AutomationProperties.Name="{Binding PickName}" Click="DnsPick_Click"/>
                                                         </Grid>
                                                     </Border>
                                                 </DataTemplate>
@@ -1349,7 +1525,7 @@
                                         </ItemsControl>
                                         <Border x:Name="CustomDnsRow" Style="{StaticResource Surface}" Padding="14,6,13,6" Margin="0,0,0,5">
                                             <Grid>
-                                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="95"/><ColumnDefinition Width="100"/><ColumnDefinition Width="118"/></Grid.ColumnDefinitions>
+                                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="80"/><ColumnDefinition Width="84"/><ColumnDefinition Width="102"/><ColumnDefinition Width="99"/></Grid.ColumnDefinitions>
                                                 <DockPanel Margin="0,0,6,0">
                                                     <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
                                                         <TextBlock x:Name="CustomDnsLabel" FontSize="13.5" FontWeight="SemiBold"/>
@@ -1377,6 +1553,7 @@
                                                 <TextBlock Grid.Column="1" x:Name="CustomDnsReplies" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"/>
                                                 <TextBlock Grid.Column="2" x:Name="CustomDnsTime" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14"/>
                                                 <Button Grid.Column="3" x:Name="CustomDnsTest" HorizontalAlignment="Right" Style="{StaticResource Action}" FontSize="12.5" MinWidth="96" Padding="10,7" Click="DnsRun_Click"/>
+                                                <Button Grid.Column="4" x:Name="CustomDnsPick" HorizontalAlignment="Right" Style="{StaticResource Action}" FontSize="12.5" MinWidth="90" Padding="8,7" Click="DnsPick_Click"/>
                                             </Grid>
                                         </Border>
                                         <TextBlock x:Name="DnsHint" Margin="1,3,0,0" FontSize="12" Foreground="#B1C6CB" TextWrapping="Wrap"/>
@@ -1521,7 +1698,7 @@
                                     </DockPanel>
                                     <TextBlock x:Name="StatsStrategy" Margin="0,7,0,0" Style="{StaticResource MetricCaption}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="StatsTime" FontSize="23" FontWeight="SemiBold" Margin="0,1,0,7"/>
-                                    <DockPanel><TextBlock x:Name="StatsAi" DockPanel.Dock="Right" FontSize="12"/><TextBlock Style="{StaticResource MetricCaption}" Text="AI Services"/></DockPanel>
+                                    <DockPanel><TextBlock x:Name="StatsAi" DockPanel.Dock="Right" FontSize="12"/><TextBlock Style="{StaticResource MetricCaption}" Text="VPN"/></DockPanel>
                                     <DockPanel Margin="0,5,0,0"><TextBlock x:Name="StatsTg" DockPanel.Dock="Right" FontSize="12"/><TextBlock Style="{StaticResource MetricCaption}" Text="{ui:Loc 'Мост Telegram'}"/></DockPanel>
                                 </StackPanel>
                             </Border>
@@ -1596,13 +1773,13 @@
                         <Border x:Name="AutoAiRow" Padding="0,12" BorderBrush="{DynamicResource ThemeEdge}" BorderThickness="0,0,0,1">
                             <DockPanel>
                                 <CheckBox x:Name="AutoAiPref" DockPanel.Dock="Right" Style="{StaticResource Switch}"
-                                          AutomationProperties.Name="{ui:Loc 'Автоподключение AI Services'}" Click="Preference_Click"/>
+                                          AutomationProperties.Name="{ui:Loc 'Автоподключение VPN'}" Click="Preference_Click"/>
                                 <Border DockPanel.Dock="Left" Background="{DynamicResource ThemeTint}" Width="36" Height="36" VerticalAlignment="Center" Margin="0,0,15,0">
                                     <Path Data="{StaticResource AiIcon}" Width="21" Height="21" Stroke="{DynamicResource ThemeHighlight}" StrokeThickness="1.5" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{ui:Loc 'Автоподключение AI Services'}" FontSize="15" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{ui:Loc 'При запуске ZapretUI включать VPN для выбранных сервисов и сайтов.'}" Foreground="#9BABBB" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{ui:Loc 'Автоподключение VPN'}" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{ui:Loc 'При запуске ZapretUI подключать VPN в сохранённом режиме.'}" Foreground="#9BABBB" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>

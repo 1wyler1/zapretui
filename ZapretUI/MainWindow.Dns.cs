@@ -21,28 +21,30 @@ public partial class MainWindow
     private CancellationTokenSource? _dnsScan;
     private string? _dnsRunning;
     private bool DnsOpen => DnsPicker.Visibility == Visibility.Visible;
-    private DnsProvider? _customDns;
-    private bool _preferCustom;
+    private readonly DnsSelection _dnsChoice = new();
+    private DnsProvider? _customDns => _dnsChoice.Input;
     private bool CustomInvalid => CustomDnsInput.Text.Trim().Length != 0 && _customDns == null;
-    private DnsScore? Recommendation
-    {
-        get
-        {
-            if (_dnsBaseline is not { Suspicious:false } || _dnsAdapter == Guid.Empty || CustomInvalid) return null;
-            if (_preferCustom && _customDns != null)
-                return _dnsScores.TryGetValue(_customDns.Id, out var score) && score.Eligible ? score : null;
-            return DnsBenchmark.Best(_dnsScores.Values);
-        }
-    }
+    private bool DnsResultsFresh => _dnsAdapter != Guid.Empty && Environment.TickCount64 - _dnsStarted <= 120_000;
+    private DnsScore? Recommendation => _dnsScan == null && _dnsBaseline is { Suspicious: false } && DnsResultsFresh
+        ? DnsBenchmark.Best(_dnsScores.Values) : null;
+    private DnsProvider? SelectedDns => _dnsChoice.Current(CustomInvalid ? null : Recommendation);
 
     private void CustomDns_Changed(object sender, TextChangedEventArgs e)
     {
         if (CustomDnsTest == null || _dnsBusy) return;
-        ClearDnsResults();
-        var value = CustomDnsInput.Text.Trim();
-        _customDns = DnsCatalog.All.FirstOrDefault(p => p.Address(DnsAdapter.Encrypted) == value) ??
-            DnsCatalog.Custom(value);
-        _preferCustom = false;
+        if (_customDns is { Custom: true } previous) _dnsScores.Remove(previous.Id);
+        _dnsChoice.Edit(CustomDnsInput.Text, DnsAdapter.Encrypted);
+        _dnsMessage = null;
+        RenderDns();
+    }
+
+    private void DnsPick_Click(object sender, RoutedEventArgs e)
+    {
+        if (NetworkCheckBusy || _exiting) return;
+        bool fromInput = sender == CustomDnsPick;
+        var provider = fromInput ? _customDns : (sender as Button)?.Tag as DnsProvider;
+        if (provider == null) return;
+        _dnsChoice.Pick(provider, fromInput);
         _dnsMessage = null;
         RenderDns();
     }
@@ -60,12 +62,12 @@ public partial class MainWindow
         if (CustomDnsTest.IsEnabled) DnsRun_Click(CustomDnsTest, e);
     }
 
-    private void RenderCustomDns(DnsProvider? best, bool testing)
+    private void RenderCustomDns(DnsProvider? selected, DnsProvider? best, bool testing)
     {
         var server = _customDns;
         bool running = testing && server != null && (_dnsRunning == null || _dnsRunning == server.Id);
         var score = server == null ? null : _dnsScores.GetValueOrDefault(server.Id);
-        bool picked = !testing && best?.Custom == true;
+        bool picked = selected?.Custom == true && selected == server;
         CustomDnsLabel.Text = DnsText("Свой DNS", "Custom DNS");
         CustomDnsInput.IsEnabled = !_dnsBusy;
         CustomDnsInput.ToolTip = DnsText("Один IPv4-адрес, например адрес роутера. Запросы идут без шифрования по UDP, порт 53.",
@@ -75,19 +77,22 @@ public partial class MainWindow
             picked ? "ThemeHighlight" : "ThemeEdge");
         CustomDnsRow.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty,
             picked ? "ThemeTint" : "ThemePanel");
-        CustomDnsReplies.Text = score != null ? $"{score.Replies}/{DnsBenchmark.Attempts}" : running ? "…" : "—";
+        CustomDnsReplies.Text = score?.Suspicious == true ? DnsText("Проверить IP", "Check IP")
+            : score != null ? $"{score.Replies}/{DnsBenchmark.Attempts}" : running ? "…" : "—";
         CustomDnsReplies.Foreground = score == null ? MutedGray : score.Eligible ? StarkWhite : Amber;
         CustomDnsTime.Text = score is { MedianMs: > 0 } ? score.MedianMs + DnsText(" мс", " ms") : "—";
         CustomDnsTest.Content = DnsText("Проверить", "Test");
-        CustomDnsTest.IsEnabled = !_dnsBusy && server != null;
+        CustomDnsPick.Content = picked ? DnsText("Выбран", "Selected") : DnsText("Выбрать", "Select");
+        CustomDnsPick.IsEnabled = CustomDnsTest.IsEnabled = !_dnsBusy && server != null;
+        System.Windows.Automation.AutomationProperties.SetName(CustomDnsPick, DnsText("Выбрать свой DNS", "Select custom DNS"));
         CustomDnsRow.ToolTip = score == null ? null : DnsDetails(score);
         if (CustomInvalid)
             DnsHint.Text = DnsText("Введите один IPv4-адрес без порта или очистите поле.", "Enter one IPv4 address without a port or clear the field.");
         else if (server is { Custom:false })
-            DnsHint.Text = DnsText($"Этот адрес уже в списке. Будет проверен {ServerName(server)}.", $"This address is already listed. We'll test {ServerName(server)}.");
+            DnsHint.Text = DnsText($"Этот адрес уже в списке. Используем {ServerName(server)}.", $"Already listed. We'll use {ServerName(server)}.");
         else if (server != null)
-            DnsHint.Text = DnsText("Свой DNS использует UDP без шифрования. Для выбора нужны 12 из 12 ответов.",
-                "Custom DNS uses unencrypted UDP. All 12 replies are required.");
+            DnsHint.Text = (best == server ? DnsText("Лучший из проверенных · ", "Best tested · ") : "") +
+                DnsText("Свой DNS использует UDP без шифрования.", "Custom DNS uses unencrypted UDP.");
         DnsHint.Foreground = CustomInvalid ? Amber : TelemetryGray;
     }
 
@@ -98,7 +103,6 @@ public partial class MainWindow
     private void ClearDnsResults()
     {
         _dnsScores.Clear();
-        _preferCustom = false;
         _dnsBaseline = null;
         _dnsAdapter = Guid.Empty;
         _dnsStarted = 0;
@@ -152,8 +156,11 @@ public partial class MainWindow
         if (revision != _dnsRevision || _exiting || _isBenchmarking) return;
         if ((state is DnsState.Failed or DnsState.Unsupported) && DnsCanRestore)
             state = DnsState.RestorePending;
-        if (state != _dnsState && (_dnsState == DnsState.Active || state == DnsState.Active))
+        if ((state != _dnsState && (DnsCanRestore || state is DnsState.Active or DnsState.Changed
+                or DnsState.RestorePending or DnsState.PreviousAdapter)) ||
+            (state == DnsState.Active && provider != _activeDns))
         {
+            _dnsChoice.Reset();
             _dnsMessage = null;
             ClearDnsResults();
         }
@@ -169,7 +176,7 @@ public partial class MainWindow
         var advice = _dnsAdvice;
         DnsBadge.Text = active ? "DNS  •" : "DNS";
         DnsBadge.Foreground = active ? Accent : StarkWhite;
-        DnsMenu.ToolTip = DnsText("Проверить DNS-серверы", "Test DNS servers");
+        DnsMenu.ToolTip = DnsText("Выбрать или проверить DNS", "Choose or test DNS");
         DnsDismiss.ToolTip = DnsText("Скрыть подсказку", "Hide tip");
         System.Windows.Automation.AutomationProperties.SetName(DnsDismiss, DnsDismiss.ToolTip.ToString()!);
         DnsIcon.Text = _dnsState == DnsState.Active ? "\uE73E" : "\uE774";
@@ -215,6 +222,11 @@ public partial class MainWindow
                              "Reconnect the original adapter and retry restoring DNS.");
             note = "";
         }
+        if (_dnsState == DnsState.Changed)
+        {
+            title = DnsText("Настройки DNS изменились", "DNS settings changed");
+            reason = DnsText("ZapretUI оставил внешние изменения в силе.", "ZapretUI kept the external changes.");
+        }
         if (!active && advice is { Many:true, Synthetic:true })
             reason = DnsText("VPN выдал служебные адреса. Повторите проверку без внешнего VPN.",
                              "A VPN supplied virtual addresses. Test again without the external VPN.");
@@ -227,26 +239,28 @@ public partial class MainWindow
         if (DnsOpen) RenderDnsPicker(title, reason);
     }
 
+    private void UpdateDnsIntro() => DnsIntro.Text = VpnCheckNotice ?? DnsText(
+        "Можно выбрать сервер сразу. Проверка сравнит ответы DNS и не изменит настройки Windows.",
+        "Choose a server now or compare DNS responses. Testing leaves Windows settings unchanged.");
+
     private void RenderDnsPicker(string title, string reason)
     {
         var best = Recommendation?.Provider;
+        var selected = SelectedDns;
         bool testing = _dnsScan != null;
-        bool all = DnsCatalog.All.All(p => _dnsScores.ContainsKey(p.Id)) &&
-            (_customDns == null || _dnsScores.ContainsKey(_customDns.Id));
         string mode = DnsAdapter.Encrypted ? DnsText("Встроенные · DoH", "Presets · DoH") : "IPv4 · UDP";
-        DnsHeading.Text = DnsText("Подбор DNS", "DNS comparison");
+        DnsHeading.Text = DnsText("Выбор DNS", "DNS selection");
         DnsMode.Text = mode;
         DnsBack.ToolTip = DnsText("К стратегиям", "Back to strategies");
         DnsBack.IsEnabled = !_dnsBusy;
         DnsRunAll.IsEnabled = testing || (!_dnsBusy && !CustomInvalid);
         DnsRunAll.Content = testing ? DnsText("Остановить", "Stop") : DnsText("Проверить все", "Test all");
-        DnsIntro.Text = DnsText(
-            "Два запроса к каждому из 6 доменов YouTube, Discord и X. DNS Windows не меняется.",
-            "Two lookups for each of 6 YouTube, Discord and X domains. Windows DNS stays unchanged.");
-        DnsCurrentTitle.Text = _dnsBaseline is { Missed.Length: > 0 } current
-            ? "DNS Windows   ·   " + DnsText("нет ответа для ", "missed ") + current.Missed[0] +
-                (current.Missed.Length > 1 ? $"  +{current.Missed.Length - 1}" : "")
-            : DnsText("Текущий DNS Windows", "Current Windows DNS");
+        UpdateDnsIntro();
+        DnsCurrentTitle.Text = _dnsState == DnsState.Active && _activeDns != null
+            ? DnsText("Сейчас · ", "Active · ") + title : DnsText("Текущий DNS Windows", "Current Windows DNS");
+        if (_dnsBaseline is { Missed.Length: > 0 } current)
+            DnsCurrentTitle.Text += " · " + DnsText("нет ответа для ", "missed ") + current.Missed[0] +
+                (current.Missed.Length > 1 ? $"  +{current.Missed.Length - 1}" : "");
         DnsCurrentTitle.ToolTip = DnsText("Возможны ответы из кэша. ", "May include cached answers. ") + string.Join(", ", DnsBenchmark.Hosts);
         DnsCurrentCount.Text = _dnsBaseline is { } b
             ? DnsText($"Ответов {b.Replies} из {DnsBenchmark.Attempts}", $"Replies {b.Replies} of {DnsBenchmark.Attempts}")
@@ -262,54 +276,68 @@ public partial class MainWindow
             bool running = testing && (_dnsRunning == null || _dnsRunning == p.Id) && score == null;
             bool winner = !testing && best == p;
             string label = DnsText("Проверить", "Test");
+            string pick = selected == p ? DnsText("Выбран", "Selected") : DnsText("Выбрать", "Select");
             return new
             {
                 Server = p, Name = ServerName(p), Address = p.Address(DnsAdapter.Encrypted), Winner = winner,
-                Badge = winner ? (all ? DnsText("Лучший", "Best") : DnsText("Выбран", "Selected")) : "",
+                Selected = selected == p, Pick = pick, PickName = pick + " " + ServerName(p),
+                Badge = winner ? DnsText("Лучший", "Best") : "",
                 Answers = running ? "…" : score == null ? "—" : score.Suspicious ? DnsText("Проверить IP", "Check IP") : $"{score.Replies}/{DnsBenchmark.Attempts}",
                 Color = score == null ? MutedGray : score.Eligible ? StarkWhite : Amber,
                 Latency = score is { MedianMs: > 0 } ? score.MedianMs + DnsText(" мс", " ms") : "—",
                 Details = score == null ? p.Address(DnsAdapter.Encrypted) : DnsDetails(score),
-                Ready = !_dnsBusy && !CustomInvalid, Action = label, ActionName = label + " " + ServerName(p)
+                Ready = !_dnsBusy, Action = label, ActionName = label + " " + ServerName(p)
             };
         }).ToArray();
-        DnsHint.Text = DnsText("Для выбора нужны все 12 ответов. Учитываем медиану и задержки.",
-            "Only servers with 12 of 12 replies qualify. Both median and slow response times count.");
-        RenderCustomDns(best, testing);
-        DnsCommit.IsEnabled = !_dnsBusy && (DnsCanRestore || (best != null && DnsSupported && _dnsAdapter != Guid.Empty));
-        DnsCommit.Content = DnsCanRestore ? DnsText("Вернуть DNS", "Restore DNS") : DnsText("Применить", "Apply");
-        string verdict = DnsText("Сравните DNS-серверы", "Compare DNS servers");
-        string explanation = DnsText("Проверьте все серверы сразу или каждый отдельно.", "Test all servers or run an individual check.");
-        if (DnsCanRestore || !DnsSupported) { verdict = title; explanation = reason; }
+        DnsHint.Text = DnsText($"Для рекомендации нужны все {DnsBenchmark.Attempts} ответов. Ручной выбор важнее рейтинга.",
+            $"A recommendation requires all {DnsBenchmark.Attempts} replies. Your selection takes priority.");
+        RenderCustomDns(selected, best, testing);
+        DnsRestore.Visibility = DnsCanRestore ? Visibility.Visible : Visibility.Collapsed;
+        DnsRestore.Content = DnsText("Вернуть DNS", "Restore DNS");
+        DnsRestore.IsEnabled = !_dnsBusy && DnsCanRestore;
+        DnsCommit.IsEnabled = !_dnsBusy && DnsSupported && DnsSelection.CanApply(_dnsState, _activeDns, selected);
+        DnsCommit.Content = DnsText("Применить", "Apply");
+        string verdict = DnsText("Выберите DNS-сервер", "Select a DNS server");
+        string explanation = DnsText("DNS изменится для всех приложений до выхода из ZapretUI.",
+            "The DNS setting will apply to all apps until you quit ZapretUI.");
+        if (!DnsSupported || _dnsState is DnsState.RestorePending or DnsState.PreviousAdapter)
+        {
+            verdict = title;
+            explanation = reason;
+        }
+        else if (selected != null && selected != _activeDns)
+        {
+            verdict = (_dnsChoice.Manual == null ? DnsText("Рекомендуем · ", "Recommended · ") : DnsText("Выбран · ", "Selected · "))
+                + ServerName(selected) + " · " + selected.Address(DnsAdapter.Encrypted);
+            var score = _dnsScores.GetValueOrDefault(selected.Id);
+            string warning = !DnsResultsFresh || score == null ? DnsText("Нет свежей проверки.", "No recent test.")
+                : score.Suspicious ? DnsText("Обнаружены подозрительные ответы.", "Suspicious replies detected.")
+                : !score.Eligible ? DnsText($"Получено {score.Replies} из {DnsBenchmark.Attempts} ответов.", $"Received {score.Replies} of {DnsBenchmark.Attempts} replies.")
+                : "";
+            if (_dnsBaseline?.Suspicious == true)
+                warning += DnsText(" Windows вернула подозрительные адреса.", " Windows returned suspicious addresses.");
+            explanation = (warning + " " + DnsText("Для всех приложений до выхода из ZapretUI.",
+                "For all apps until you quit ZapretUI.")).TrimStart();
+        }
         else if (CustomInvalid)
         {
             verdict = DnsText("Проверьте адрес", "Check the address");
             explanation = DnsText("Укажите IPv4, например 192.168.1.1. Имена сайтов и ссылки не поддерживаются.",
                 "Use an IPv4 address such as 192.168.1.1. Hostnames and URLs are not supported.");
         }
+        else if (DnsCanRestore) { verdict = title; explanation = reason; }
         else if (_dnsBaseline?.Suspicious == true)
         {
             verdict = DnsText("Проверьте подключение", "Check your connection");
             explanation = DnsText("Обнаружены подменные адреса. Повторите тест без внешнего VPN.",
                 "Synthetic addresses detected. Test again without the external VPN.");
         }
-        else if (best != null)
-        {
-            verdict = best.Custom ? DnsText($"Свой DNS · {best.Udp} · без шифрования", $"Custom DNS · {best.Udp} · unencrypted")
-                : DnsText($"Выбран {ServerName(best)}", $"Selected {ServerName(best)}");
-            explanation = DnsText("DNS IPv4 изменится для всех приложений до выхода из ZapretUI.",
-                "Changes IPv4 DNS for all apps until you quit ZapretUI.");
-            if (_dnsBaseline?.Replies == DnsBenchmark.Attempts)
-                explanation = DnsText("Текущий DNS тоже ответил на все запросы. ", "Your DNS also answered every query. ") + explanation;
-        }
         else if (_dnsScores.Count > 0)
         {
-            verdict = DnsText("Нет подходящего DNS", "No DNS server qualified");
-            explanation = DnsText("Оставьте текущие настройки. Наведите курсор на сервер, чтобы увидеть пропуски.",
-                "Keep your settings. Hover over a server to see missed lookups.");
+            verdict = DnsText("Нет рекомендации", "No recommendation");
+            explanation = DnsText("Можно выбрать DNS вручную. Наведите курсор на строку, чтобы увидеть подробности.",
+                "You can choose a server manually. Hover over a row for details.");
         }
-        if (_dnsAdapter == Guid.Empty && _dnsScores.Count > 0 && !DnsCanRestore)
-            verdict = DnsText("Проверьте подключение", "Check your connection");
         if (testing)
         {
             verdict = DnsText("Проверяем DNS…", "Testing DNS…");
@@ -328,6 +356,7 @@ public partial class MainWindow
     private void SetDnsBusy(bool busy)
     {
         _dnsBusy = busy;
+        UpdateAi();
         ++_dnsRevision;
         BenchmarkButton.IsEnabled = HomeBenchmark.IsEnabled = AdaptiveSetup.IsEnabled = !busy;
         RenderDns();
@@ -336,8 +365,8 @@ public partial class MainWindow
     private async void DnsRun_Click(object sender, RoutedEventArgs e)
     {
         if (sender == DnsRunAll && _dnsScan != null) { _dnsScan.Cancel(); return; }
-        if (_dnsBusy || _isBenchmarking || _exiting) return;
-        if (CustomInvalid || (sender == CustomDnsTest && _customDns == null))
+        if (NetworkCheckBusy || _exiting || !CanStartNetworkCheck()) return;
+        if ((sender == DnsRunAll && CustomInvalid) || (sender == CustomDnsTest && _customDns == null))
         {
             CustomDnsInput.Focus();
             CustomDnsInput.SelectAll();
@@ -352,7 +381,6 @@ public partial class MainWindow
         Guid adapter = DnsAdapter.Current();
         if (only == null || adapter == Guid.Empty || _dnsAdapter != adapter || now - _dnsStarted > 120_000)
             ClearDnsResults();
-        _preferCustom = sender == CustomDnsTest;
         if (only != null) _dnsScores.Remove(only.Id);
         if (_dnsScores.Count == 0) _dnsStarted = now;
         _dnsAdapter = adapter;
@@ -409,36 +437,48 @@ public partial class MainWindow
     private async void DnsApply_Click(object sender, RoutedEventArgs e)
     {
         if (_isBenchmarking || _dnsBusy || _exiting) return;
-        var restore = DnsCanRestore;
-        if (sender == DnsApply && !restore) { DnsMenu_Click(sender, e); return; }
-        var selected = Recommendation?.Provider;
-        var expected = _dnsAdapter;
+        if (sender == DnsApply && !DnsCanRestore) { DnsMenu_Click(sender, e); return; }
+        bool restore = sender == DnsRestore || sender == DnsApply;
+        if (restore && !DnsCanRestore) return;
+        var selected = restore ? null : SelectedDns;
+        var previous = DnsCanRestore ? _activeDns : null;
+        var expected = Guid.Empty;
         if (!restore)
         {
-            if (selected == null || !DnsSupported) return;
-            if (Environment.TickCount64 - _dnsStarted > 120_000 || expected == Guid.Empty ||
-                DnsAdapter.Current(selected) != expected)
+            if (!CanStartNetworkCheck() || !DnsSupported) return;
+            if (selected == null || !DnsSelection.CanApply(_dnsState, previous, selected))
             {
+                RenderDns();
+                return;
+            }
+            expected = DnsAdapter.Current(selected);
+            if (expected == Guid.Empty || (_dnsAdapter != Guid.Empty && _dnsAdapter != expected))
+            {
+                _dnsChoice.Reset();
                 ClearDnsResults();
-                _dnsMessage = DnsText("Сеть изменилась или замеры устарели. Повторите проверку.",
-                    "Network changed or results expired. Test again.");
+                _dnsMessage = DnsText("Проверьте адаптер и VPN, затем выберите DNS заново. Настройки не изменены.",
+                    "Check the adapter and VPN, then select DNS again. Settings unchanged.");
                 RenderDns();
                 return;
             }
         }
         var token = _releaseLifetime.Token;
         _dnsMessage = restore ? DnsText("Возвращаем прежние настройки…", "Restoring previous settings…")
-            : DnsText("Повторно проверяем выбранный DNS…", "Rechecking selected DNS…");
+            : DnsText("Применяем DNS и проверяем подключение…", "Applying DNS and checking connectivity…");
         SetDnsBusy(true);
         try
         {
-            var missed = _dnsBaseline?.Missed;
-            var result = await Task.Run(() => ChangeDnsAsync(restore, selected, expected, missed, token));
+            var result = await Task.Run(() => DnsChange.ApplyAsync(selected, previous, expected,
+                SendDns, DnsAdapter.Current, DnsCheck.ProbeAsync, token));
             if (_exiting) return;
             _dnsState = result.State;
             _activeDns = result.Provider;
-            _dnsMessage = result.Note;
+            _dnsMessage = result.State == DnsState.AlreadySet && selected != null
+                ? $"{ServerName(selected)} · {selected.Address(DnsAdapter.Encrypted)} · " +
+                    DnsText("уже настроен в Windows", "already configured in Windows")
+                : DnsChangeNote(result);
             ProbeDns.ClearCache();
+            _dnsChoice.Reset();
             ClearDnsResults();
             if (_dnsState is DnsState.Idle or DnsState.Active) _dnsAdvice = null;
             if (DnsCanRestore || restore || _dnsState == DnsState.AlreadySet)
@@ -462,50 +502,31 @@ public partial class MainWindow
         }
     }
 
-    private static async Task<(DnsState State, DnsProvider? Provider, string? Note)> ChangeDnsAsync(
-        bool restore, DnsProvider? selected, Guid expected, string[]? missed, CancellationToken ct)
+    private static string? DnsChangeNote(DnsChange result)
     {
-        if (!restore)
+        if (result.State == DnsState.RestorePending)
+            return DnsText("Не удалось подтвердить восстановление DNS. Подключите исходный адаптер и повторите возврат.",
+                "DNS restoration could not be confirmed. Reconnect the original adapter and retry restoring DNS.");
+        if (result.State == DnsState.Failed)
+            return DnsText("Не удалось сменить DNS. Проверьте подключение и службу ZapretUI.",
+                "Could not change DNS. Check your connection and the ZapretUI service.");
+        if (result.State == DnsState.PreviousAdapter) return null;
+        if (result.State == DnsState.Unsupported)
+            return DnsText("Этот профиль DNS не поддерживается. Проверьте настройки Windows.",
+                "This DNS profile is unsupported. Check Windows settings.");
+        if (result.Notice == DnsNotice.Conflict || result.State is DnsState.NoAdapter or DnsState.Changed)
+            return DnsText("Сеть или DNS изменились. Проверьте текущие настройки и выберите сервер заново.",
+                "The network or DNS changed. Check the current settings and choose a server again.");
+        return result.Notice switch
         {
-            if (selected == null || expected == Guid.Empty || DnsAdapter.Current(selected) != expected)
-                return (DnsState.NoAdapter, null, DnsText("Подключение изменилось. Повторите проверку.", "Network changed. Test again."));
-            if (!await DnsCheck.AvailableAsync(selected, DnsAdapter.Encrypted, ct))
-                return (DnsState.Idle, null, DnsText("Сервер перестал отвечать. DNS не менялся.", "Server stopped responding. DNS unchanged."));
-            ct.ThrowIfCancellationRequested();
-        }
-        var (state, provider) = restore ? SendDns(Operation.DnsRestore) : SendDns(Operation.DnsEnable, expected, selected);
-        // A pipe failure may happen after a successful write. Reconcile the state
-        // before deciding whether verification or a second restore is necessary.
-        if (state == DnsState.Failed)
-        {
-            var verified = SendDns(Operation.DnsStatus);
-            if (verified.State is DnsState.Failed or DnsState.Unsupported) return (DnsState.RestorePending, null, null);
-            if (restore || verified.State != DnsState.Idle) (state, provider) = verified;
-        }
-        if (state == DnsState.Active && !restore)
-        {
-            if (provider != selected)
-                return (state, provider, DnsText("Уже используется другой DNS. Сначала верните прежний.", "Another DNS is active. Restore it first."));
-            if (await DnsCheck.VerifySystemAsync(ct, missed)) return (state, provider, null);
-            (state, provider) = SendDns(Operation.DnsRestore);
-            if (state == DnsState.Failed) (state, provider) = SendDns(Operation.DnsStatus);
-            if (state == DnsState.Idle)
-                return (state, null, DnsText("Windows не получила адрес сайта. Прежний DNS восстановлен.",
-                                      "Windows couldn't resolve the site. Your previous DNS was restored."));
-            restore = true;
-        }
-        if (restore && state is DnsState.Active or DnsState.Failed or DnsState.Unsupported)
-            return (DnsState.RestorePending, provider, DnsText("Не удалось вернуть прежний DNS. Повторите восстановление.",
-                "Couldn't restore your previous DNS. Try restoring again."));
-        return (state, provider, state switch
-        {
-            DnsState.Idle => DnsText("Прежние настройки DNS восстановлены.", "Previous DNS settings restored."),
-            DnsState.AlreadySet => DnsText("Этот DNS уже настроен в Windows.", "Windows already uses this DNS server."),
-            DnsState.Changed or DnsState.NoAdapter => DnsText("Подключение или DNS изменились. Повторите проверку.",
-                "Connection or DNS changed. Test again."),
-            DnsState.Failed => DnsText("Не удалось сменить DNS. Проверьте подключение и службу ZapretUI.",
-                "Could not change DNS. Check your connection and the ZapretUI service."),
+            DnsNotice.Partial => DnsText("Не все проверенные сайты получили адрес. DNS оставлен включённым.",
+                "Some test sites did not resolve. The selected DNS remains active."),
+            DnsNotice.PreviousActive => DnsText("Не удалось применить новый DNS. Снова включён предыдущий сервер.",
+                "The new DNS could not be applied. Your previous server is active again."),
+            DnsNotice.WindowsRestored => DnsText("Не удалось подтвердить работу нового DNS. Исходные настройки Windows восстановлены.",
+                "The new DNS could not be verified. Your original Windows settings were restored."),
+            _ when result.State == DnsState.Idle => DnsText("Прежние настройки DNS восстановлены.", "Previous DNS settings restored."),
             _ => null
-        });
+        };
     }
 }

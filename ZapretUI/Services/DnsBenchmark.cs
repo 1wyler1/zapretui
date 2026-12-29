@@ -71,6 +71,45 @@ internal sealed record DnsScore(DnsProvider? Provider, int Replies, int Covered,
         Covered == DnsBenchmark.Hosts.Count && Replies == DnsBenchmark.Attempts;
 }
 
+// A test can recommend a server, but never replace an explicit choice.
+internal sealed class DnsSelection
+{
+    internal DnsProvider? Input { get; private set; }
+    internal DnsProvider? Manual { get; private set; }
+    private bool _fromInput;
+
+    internal void Edit(string text, bool encrypted)
+    {
+        string value = text.Trim();
+        Input = DnsCatalog.All.FirstOrDefault(p => p.Address(encrypted) == value) ?? DnsCatalog.Custom(value);
+        if (_fromInput) Manual = Input;
+    }
+
+    internal void Pick(DnsProvider provider, bool fromInput)
+    {
+        if (fromInput ? provider != Input : !DnsCatalog.All.Contains(provider)) return;
+        Manual = provider;
+        _fromInput = fromInput;
+    }
+
+    internal void Reset()
+    {
+        Manual = null;
+        _fromInput = false;
+    }
+
+    internal DnsProvider? Current(DnsScore? recommendation) => Manual ??
+        (!_fromInput && recommendation is { Eligible: true } ? recommendation.Provider : null);
+
+    internal static bool CanApply(DnsState state, DnsProvider? active, DnsProvider? selected) =>
+        selected != null && state switch
+        {
+            DnsState.Active => active != null && active != selected,
+            DnsState.RestorePending or DnsState.PreviousAdapter or DnsState.Unsupported => false,
+            _ => true
+        };
+}
+
 internal static class DnsBenchmark
 {
     internal static IReadOnlyList<string> Hosts { get; } = Array.AsReadOnly(

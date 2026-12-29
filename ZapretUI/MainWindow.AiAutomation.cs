@@ -18,13 +18,14 @@ public partial class MainWindow
         if (_settings.AiAutoConnect)
         {
             if (!_settings.AiNoticeAccepted)
-                AppendLog(UiText.Get("[AI] Для автоподключения сначала откройте AI Services и подтвердите памятку."));
+                AppendLog(UiText.Get("[VPN] Для автоподключения сначала откройте VPN и подтвердите памятку."));
             else
             {
                 EnsureServersLoaded();
-                if (_profile == null || (Selection().Length == 0 && _customSites.Length == 0))
-                    AppendLog(UiText.Get("[AI] Для автоподключения выберите сервер и нейросети в AI Services."));
-                else if (_tunnel == null && _aiTask == null && _subscriptionTask == null)
+                if (_profile == null || !HasVpnSelection)
+                    AppendLog(ServerText("[VPN] Для автоподключения выберите сервер и укажите, что направлять через VPN.",
+                        "[VPN] To auto-connect, select a server and choose what to route through the VPN."));
+                else if (!NetworkCheckBusy && _tunnel == null && _aiTask == null && _subscriptionTask == null)
                     _ = ConnectAiAsync();
             }
         }
@@ -46,7 +47,7 @@ public partial class MainWindow
     private async Task RefreshDueSubscriptionsAsync()
     {
         int hours = _settings.FeedRefreshHours;
-        if (_exiting || hours == 0 || _backgroundSync != null || _subscriptionTask != null) return;
+        if (_exiting || hours == 0 || _backgroundSync != null || _subscriptionTask != null || ServerSwitchBusy || ServerSpeedBusy) return;
         EnsureServersLoaded();
         if (_profiles is not { } profiles) return;
         using var batch = new CancellationTokenSource();
@@ -55,7 +56,7 @@ public partial class MainWindow
         {
             foreach (var feed in profiles.DueFeeds(hours, DateTimeOffset.UtcNow))
             {
-                if (batch.IsCancellationRequested || _exiting || _subscriptionTask != null) break;
+                if (batch.IsCancellationRequested || _exiting || _subscriptionTask != null || ServerSwitchBusy || ServerSpeedBusy) break;
                 if (!ReferenceEquals(profiles.FindFeed(feed.Id), feed)) continue;
                 if (_retryAfter.GetValueOrDefault(feed.Id) > DateTimeOffset.UtcNow) continue;
                 _retryAfter.Remove(feed.Id);
@@ -67,8 +68,8 @@ public partial class MainWindow
                     var body = await AiSubscription.LoadAsync(address, timeout.Token);
                     timeout.Token.ThrowIfCancellationRequested();
                     // A manual refresh or deletion during the download takes precedence.
-                    if (_exiting || _subscriptionTask != null || !profiles.TryRefresh(feed, body)) continue;
-                    AppendLog(UiText.Format($"[AI] Подписка №{feed.Id} обновлена автоматически."));
+                    if (_exiting || _subscriptionTask != null || ServerSwitchBusy || ServerSpeedBusy || !profiles.TryRefresh(feed, body)) continue;
+                    AppendLog(UiText.Format($"[VPN] Подписка №{feed.Id} обновлена автоматически."));
                     // Keep the live tunnel and its displayed server unchanged until disconnect.
                     if (_tunnel != null) _refreshAfterDisconnect = true;
                     else ReloadUpdatedProfiles();
@@ -77,11 +78,11 @@ public partial class MainWindow
                 catch (Exception)
                 {
                     _retryAfter[feed.Id] = DateTimeOffset.UtcNow.AddMinutes(15);
-                    AppendLog(UiText.Format($"[AI] Не удалось обновить подписку №{feed.Id}. Проверьте её в AI Services."));
+                    AppendLog(UiText.Format($"[VPN] Не удалось обновить подписку №{feed.Id}. Проверьте её в VPN."));
                 }
             }
         }
-        catch (Exception) { AppendLog(UiText.Get("[AI] Не удалось проверить сроки обновления подписок.")); }
+        catch (Exception) { AppendLog(UiText.Get("[VPN] Не удалось проверить сроки обновления подписок.")); }
         finally
         {
             _backgroundSync = null;

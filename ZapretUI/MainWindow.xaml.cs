@@ -86,13 +86,14 @@ public partial class MainWindow : Window
 
         _settings = settings;
         _customSites=VpnSites.Selected(_settings);
-        VpnSiteInput.TextChanged += (_, _) => { UpdateVpnSaveLabel(); ShowVpnSiteHint(); };
+        _settings.VpnApplications=VpnTunnel.LoadApps(_settings.VpnApplications);
+        VpnSiteInput.TextChanged += (_, _) => ShowVpnSiteHint();
         RefreshVpnSiteAction();
         string[] art = ["gemini-color", "openai", "claude-color", "aistudio"];
         for (int i = 0; i < AiServices.Sites.Length; i++)
         {
             var site = AiServices.Sites[i];
-            var tile = new CheckBox { Content = site.Label, Tag = site, IsChecked = _settings.AiSelectedSites?.Contains(site.Name) ?? (i == 0),
+            var tile = new CheckBox { Content = site.Name, Tag = site, IsChecked = _settings.AiSelectedSites?.Contains(site.Name) ?? (i == 0),
                 DataContext = new System.Windows.Media.Imaging.BitmapImage(new Uri(
                     $"pack://application:,,,/Assets/ai/{art[i]}.png")),
                 ToolTip = string.Join("\n", site.Domains) };
@@ -223,11 +224,13 @@ public partial class MainWindow : Window
             StartChapter(tab switch { RightTab.Domains => 2, RightTab.Log => 4, RightTab.Ai => 1, RightTab.Settings => 5, RightTab.Statistics => 7, _ => 0 });
             return;
         }
+        if (AiPanel.IsVisible && VpnSitesPage.IsVisible && !CanLeaveVpnGroups()) return;
+        if (AiPanel.IsVisible && VpnAppsPage.IsVisible && !CanLeaveVpnApps()) return;
         if (tab == RightTab.Ai) EnsureServersLoaded();
         if (tab == RightTab.Strategies && _isLoaded && !_isBenchmarking) RefreshDnsStatus();
         bool changed = tab != _currentTab;
         _currentTab = tab;
-        if (tab != RightTab.Ai) { VpnKey.Clear(); _pingTask?.Cancel(); _subscriptionTask?.Cancel(); }
+        if (tab != RightTab.Ai) { VpnKey.Clear(); _pingTask?.Cancel(); _speedTask?.Cancel(); _subscriptionTask?.Cancel(); }
         PresentTab(tab);
         if (changed && _settings.AnimateWaves && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
         {
@@ -266,7 +269,7 @@ public partial class MainWindow : Window
         QuickPower.Visibility = tab == RightTab.Home || preview ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = tab switch
         {
-            RightTab.Home => UiText.Get("Главная"), RightTab.Strategies => UiText.Get("Стратегии"), RightTab.Ai => "AI Services",
+            RightTab.Home => UiText.Get("Главная"), RightTab.Strategies => UiText.Get("Стратегии"), RightTab.Ai => "VPN",
             RightTab.Domains => UiText.Get("Домены"), RightTab.Log => UiText.Get("Журнал"), RightTab.Statistics => UiText.Get("Статистика"), _ => UiText.Get("Настройки")
         };
         void Highlight(Button button, RightTab target)
@@ -283,9 +286,50 @@ public partial class MainWindow : Window
         Highlight(GeminiButton, RightTab.Ai);
     }
 
+    // Strategy and VPN commands share one serialized service pipe. Queue a
+    // power click rather than taking its lock while the VPN is changing routes.
+    private bool? _queuedPower;
+    private bool VpnChangingRoutes => _vpnCleanup != null || _aiTask != null && !_vpnTesting;
+    private bool NetworkCheckBusy => _isBenchmarking || _dnsBusy;
+
+    // Direct requests bypass PAC, but still follow the system routes installed by a full VPN.
+    private string? VpnCheckNotice => VpnChangingRoutes || ServerSwitchBusy || ServerSpeedBusy
+        ? VpnText("Дождитесь окончания подключения или проверки скорости VPN и повторите проверку.",
+                  "Wait for the VPN connection or speed test to finish, then try again.")
+        : _tunnel?.UsesAdapter == true
+            ? VpnText("Полный VPN направляет запросы через свой сервер. Для проверки своей сети выберите «Выборочно» или отключите VPN.",
+                      "Full VPN routes requests through its server. To test your own network, switch to Selective mode or disconnect the VPN.")
+            : null;
+
+    private static string VpnStartBlockedNotice => VpnText(
+        "Дождитесь окончания проверки стратегий или DNS и подключите VPN снова.",
+        "Wait for the strategy or DNS test to finish, then connect the VPN again.");
+
+    private bool CanStartNetworkCheck()
+    {
+        if (VpnCheckNotice is not { } notice) return true;
+        MessageBox.Show(this, notice, "ZapretUI", MessageBoxButton.OK, MessageBoxImage.Information);
+        return false;
+    }
+
+    private void RunQueuedPower()
+    {
+        if (VpnChangingRoutes || _queuedPower is not bool start) return;
+        _queuedPower = null;
+        if (_exiting || _isBenchmarking) return;
+        if (start) StartSelectedStrategy();
+        else if (_runner.IsRunning) _runner.Stop();
+    }
+
     private void ToggleButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isBenchmarking) return;
+        if (VpnChangingRoutes)
+        {
+            _queuedPower = !_runner.IsRunning;
+            return;
+        }
+        _queuedPower = null;
 
         if (_runner.IsRunning)
         {
@@ -318,9 +362,11 @@ public partial class MainWindow : Window
 
     private async Task RunBenchmarkAsync(bool preferAdaptive)
     {
+        if (_exiting || NetworkCheckBusy || !CanStartNetworkCheck()) return;
         var previousSelection = StrategyList.SelectedItem;
         var previousActive = _runner.IsRunning ? _activeStrategy : null;
         bool committed = false;
+        var videoSample = _video?.RecentStall();
         _isBenchmarking = true;
         SyncVideo(false);
         _benchmarkCts = new CancellationTokenSource();
@@ -355,7 +401,13 @@ public partial class MainWindow : Window
             // WaitForExit may take up to two seconds. Never block WPF between probes.
             await Task.Run(_runner.Stop);
             ct.ThrowIfCancellationRequested();
-            await _tester.WarmUpDnsAsync(AppendLog, ct);
+            var warmup = _tester.WarmUpDnsAsync(AppendLog, ct);
+            var recent = StrategyTester.ValidateVideoAsync(videoSample, ct);
+            await Task.WhenAll(warmup, recent);
+            var videoEndpoint = await recent;
+            if (videoEndpoint != null)
+                AppendLog(VpnText("[ТЕСТ] После повторных задержек дополнительно проверю TLS на недавнем видеосервере YouTube.",
+                    "[TEST] After repeated stalls, also checking TLS on a recent YouTube video server."));
 
             for (int i = 0; i < standard.Length; i++)
             {
@@ -369,7 +421,7 @@ public partial class MainWindow : Window
                 StrategyList.SelectedItem = strategy;
                 StrategyList.ScrollIntoView(strategy);
 
-                var res = await _tester.TestStrategyAsync(_runner, strategy, gameFilter, tgBypass, ct);
+                var res = await _tester.TestStrategyAsync(_runner, strategy, gameFilter, tgBypass, ct, videoEndpoint);
                 results.Add(res);
                 await Task.Run(_runner.Stop);
                 ct.ThrowIfCancellationRequested();
@@ -386,7 +438,7 @@ public partial class MainWindow : Window
                     ? UiText.Get("Adaptive · Повторно проверяем все пять сервисов")
                     : UiText.Get("Adaptive · Проверяем сочетание правил для вашей сети");
                 HeroTelemetryText.Text = UiText.Get("Проверка Adaptive");
-                try { return await _tester.TestStrategyAsync(_runner, candidate, gameFilter, tgBypass, token); }
+                try { return await _tester.TestStrategyAsync(_runner, candidate, gameFilter, tgBypass, token, videoEndpoint); }
                 finally { await Task.Run(_runner.Stop); }
             }, AppendLog, ct);
             verified = selection.Verified;
@@ -479,7 +531,7 @@ public partial class MainWindow : Window
             // The Stop button cancels the comparison, not the pre-existing connection.
             if (!committed && !_exiting && previousActive != null && !_runner.IsRunning)
             {
-                if (_runner.Start(previousActive, gameFilter, tgBypass))
+                if (await Task.Run(() => _runner.Start(previousActive, gameFilter, tgBypass)))
                 {
                     _activeStrategy = previousActive;
                     AppendLog(UiText.Format($"[ТЕСТ] Возвращаю стратегию {previousActive.ShortCode}."));
@@ -550,6 +602,7 @@ public partial class MainWindow : Window
 
     private void SetBenchmarkUiState(bool testing)
     {
+        if (!_exiting) UpdateAi();
         DnsMenu.IsEnabled = !testing;
         if (testing)
         {
@@ -600,6 +653,8 @@ public partial class MainWindow : Window
 
     private void StartSelectedStrategy()
     {
+        if (VpnChangingRoutes) { _queuedPower ??= true; return; }
+        _queuedPower = null;
         if (StrategyList.SelectedItem is not StrategyItem selected)
         {
             AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [ОШИБКА] Не выбрана стратегия."));
@@ -949,6 +1004,12 @@ public partial class MainWindow : Window
         try
         {
             var pid=_runner.CurrentPid;
+            if (VpnFullMode && _tunnel is { Running:true })
+            {
+                DomainResult.Text=host+" · "+VpnText("Включён полный VPN. Для проверки прямого подключения отключите VPN.",
+                    "Full VPN is on. Disconnect it to test the direct connection.");
+                return;
+            }
             var vpn=_tunnel is { Running:true } ? _vpnDomains : Array.Empty<string>();
             var match=DomainRules.Match(host,UserIncludePath,UserExcludePath,_runner.ListsDir,vpn);
             if(match.Vpn)
@@ -1200,6 +1261,8 @@ public partial class MainWindow : Window
 
     private void AiBack_Click(object sender, RoutedEventArgs e)
     {
+        if (VpnSitesPage.Visibility == Visibility.Visible && !CanLeaveVpnGroups()) return;
+        if (VpnAppsPage.Visibility == Visibility.Visible && !CanLeaveVpnApps()) return;
         if (AiHome.Visibility == Visibility.Visible) SwitchTab(RightTab.Home);
         else ShowAiPage(AiHome);
     }
@@ -1212,13 +1275,23 @@ public partial class MainWindow : Window
     private void ShowAiPage(FrameworkElement page)
     {
         if (page == AiHome) _subscriptionTask?.Cancel();
+        VpnAppsPage.Visibility=page==VpnAppsPage ? Visibility.Visible : Visibility.Collapsed;
         VpnSitesPage.Visibility = page == VpnSitesPage ? Visibility.Visible : Visibility.Collapsed;
         AiHome.Visibility = page == AiHome ? Visibility.Visible : Visibility.Collapsed;
         AiList.Visibility = page == AiList ? Visibility.Visible : Visibility.Collapsed;
         AiImport.Visibility = page == AiImport ? Visibility.Visible : Visibility.Collapsed;
         if (page != VpnSitesPage) VpnSiteInput.Clear();
         if (page != AiImport) VpnKey.Clear();
-        if (page != AiList) ServerSearch.Clear();
+        if (page != AiList)
+        {
+            _speedTask?.Cancel();
+            if (_pendingServer != null)
+            {
+                _pendingServer = null;
+                RefilterServers();
+            }
+            ServerSearch.Clear();
+        }
         if (page == AiList)
         {
             if (Servers.SelectedItem != null) Servers.ScrollIntoView(Servers.SelectedItem);
@@ -1232,9 +1305,12 @@ public partial class MainWindow : Window
         }
         else if (_aiTask == null && _tunnel == null)
         {
-            AiDetail.Text = _profile == null ? UiText.Get("Добавьте профиль для подключения.") : UiText.Get("Выберите сервисы и нажмите «Подключить».");
+            AiDetail.Text = _profile == null ? UiText.Get("Добавьте профиль для подключения.") : VpnConnectHint;
             AiDetail.Foreground = TelemetryGray;
         }
+        UpdateVpnModeControls();
+        if (page==VpnSitesPage) PrepareVpnGroups();
+        if (page==VpnAppsPage) PrepareVpnApps();
         _ = RefreshLatencyAsync();
     }
 
@@ -1243,14 +1319,16 @@ public partial class MainWindow : Window
     private async Task RefreshLatencyAsync(bool force = false)
     {
         _pingTask?.Cancel();
-        if (AiPanel.Visibility != Visibility.Visible || AiImport.Visibility == Visibility.Visible) return;
+        if (AiPanel.Visibility != Visibility.Visible || AiImport.Visibility == Visibility.Visible || ServerSwitchBusy || ServerSpeedBusy) return;
         var groups = _rows.Where(row => (AiList.Visibility == Visibility.Visible ? row.Source == ViewedGroup?.Id : row.Index == _profiles?.Selected)
             && (force || row.LastTest == 0 || Environment.TickCount64 - row.LastTest > 60000))
             .GroupBy(row => row.Endpoint).ToArray();
-        RefreshPing.IsEnabled = groups.Length == 0;
+        RefreshPing.IsEnabled = groups.Length == 0 && !ServerSwitchBusy && !ServerSpeedBusy;
         if (groups.Length == 0) return;
         using var cancel = new CancellationTokenSource();
         _pingTask = cancel;
+        int? physicalIndex = _tunnel?.PhysicalIndex;
+        int? physicalV6Index = null;
         using var limit = new SemaphoreSlim(4);
         async Task Measure(IGrouping<(string Host, int Port), AiServerView> group)
         {
@@ -1258,20 +1336,32 @@ public partial class MainWindow : Window
             try
             {
                 foreach(var row in group) row.SetLatency(null,true);
-                var delay = await AiServerView.MeasureAsync(group.Key, cancel.Token, group.Any(row => row.FromSubscription));
+                var delay = await AiServerView.MeasureAsync(group.Key, cancel.Token, group.Any(row => row.FromSubscription),
+                    physicalIndex, physicalV6Index);
                 if (!cancel.IsCancellationRequested)
                     foreach(var row in group) row.SetLatency(delay);
             }
-            finally { limit.Release(); }
+            finally
+            {
+                if (cancel.IsCancellationRequested && _pingTask == cancel)
+                    foreach (var row in group) if (row.LastTest == 0) row.SetLatency(null, cancelled:true);
+                limit.Release();
+            }
         }
-        try { await Task.WhenAll(groups.Select(Measure)); }
+        try
+        {
+            if (physicalIndex.HasValue)
+                physicalV6Index = await Task.Run(() => AiServerView.IPv6Index(physicalIndex), cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            await Task.WhenAll(groups.Select(Measure));
+        }
         catch (OperationCanceledException) { }
         finally
         {
             if (_pingTask == cancel)
             {
                 _pingTask = null;
-                RefreshPing.IsEnabled = true;
+                RefreshPing.IsEnabled = !ServerSpeedBusy && !ServerSwitchBusy;
                 if (_sortByLatency && !cancel.IsCancellationRequested) RefilterServers();
             }
         }
@@ -1288,12 +1378,14 @@ public partial class MainWindow : Window
     {
         AiDetail.Foreground = error ? Amber : Accent;
         AiDetail.Text = text;
-        AppendLog($"[{DateTime.Now:HH:mm:ss}] [AI] {text}");
+        AppendLog($"[{DateTime.Now:HH:mm:ss}] [VPN] {text}");
     }
 
     private AiServices.Profile? _profile;
     private AiTunnel? _tunnel;
     private CancellationTokenSource? _aiTask;
+    private Task? _vpnCleanup;
+    private bool _vpnTesting;
     private readonly Mutex _aiMutex = new(false, @"Local\ZapretUI.AiRouting");
     private bool _ownsAi;
 
@@ -1306,29 +1398,46 @@ public partial class MainWindow : Window
 
     private void ReleaseAi()
     {
-        if (!_ownsAi || _video != null || _tunnel != null) return;
+        if (!_ownsAi || _video != null || _tunnel != null || _vpnCleanup != null) return;
         _aiMutex.ReleaseMutex();
         _ownsAi = false;
     }
 
     private void UpdateAi()
     {
-        bool active = _tunnel?.Running == true, busy = _aiTask != null || _subscriptionTask != null;
+        bool active = _tunnel?.Running == true, busy = _aiTask != null || _subscriptionTask != null || ServerSwitchBusy;
+        if (_tunnel == null && !ServerSwitchBusy && _pendingServer != null)
+        {
+            _pendingServer = null;
+            RefilterServers();
+        }
         UpdateFeedControls();
-        AddProfile.IsEnabled = Servers.IsEnabled = PasteKey.IsEnabled = LoadKey.IsEnabled = VpnKey.IsEnabled = SitesGrid.IsEnabled = !active && !busy;
-        SaveVpnSites.IsEnabled = !busy;
+        AddProfile.IsEnabled = PasteKey.IsEnabled = LoadKey.IsEnabled = VpnKey.IsEnabled = SitesGrid.IsEnabled = !active && !busy;
+        Servers.IsEnabled = !busy && !ServerSpeedBusy;
+        foreach (var row in _rows) row.SetActive(active && !ServerSwitchBusy && ReferenceEquals(row, CurrentServer.Content));
+        SaveVpnSites.IsEnabled = !busy && !NetworkCheckBusy;
         UpdateVpnSaveLabel();
-        TestAi.IsEnabled = active && !busy;
-        AiConnect.Content = active ? UiText.Get("Отключить") : busy ? UiText.Get("Отменить") : _profile == null ? UiText.Get("Добавить сервер") : UiText.Get("Подключить");
+        TestAi.IsEnabled = active && !busy && !NetworkCheckBusy;
+        bool cancelling = _aiTask?.IsCancellationRequested == true;
+        AiConnect.Content = _vpnCleanup != null ? VpnText("Отключение…","Disconnecting…")
+            : cancelling ? VpnText("Отмена…","Cancelling…")
+            : _aiTask != null ? UiText.Get("Отменить") : active ? UiText.Get("Отключить")
+            : busy ? UiText.Get("Отменить") : _profile == null ? UiText.Get("Добавить сервер") : UiText.Get("Подключить");
         AiWave.SetMode(busy ? ConnectionWave.Mode.Testing : active ? ConnectionWave.Mode.Online : ConnectionWave.Mode.Idle);
         AiConnect.Background = active ? new SolidColorBrush(Color.FromRgb(54, 30, 38)) : Accent;
         AiConnect.Foreground = new SolidColorBrush(active ? Color.FromRgb(255, 153, 166) : Color.FromRgb(5, 36, 29));
         AiConnect.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(116, 56, 70)) : AiConnect.Background;
-        ServerRow.IsEnabled = !active && !busy;
+        ServerRow.IsEnabled = !busy;
 
-        AiState.Text = _subscriptionTask != null ? UiText.Get("Загрузка…") : busy ? UiText.Get("Проверка…") : active ? UiText.Get("Подключено") : UiText.Get("Отключено");
+        AiState.Text = _vpnCleanup != null || cancelling ? AiConnect.Content.ToString()
+            : _subscriptionTask != null ? UiText.Get("Загрузка…") : _aiTask != null && !_vpnTesting ? UiText.Get("Подключение…")
+            : busy ? UiText.Get("Проверка…") : active ? UiText.Get("Подключено") : UiText.Get("Отключено");
         GeminiState.Text = busy ? UiText.Get("Подключение…") : active ? UiText.Get("Подключено") : UiText.Get("VPN для сайтов и ИИ");
         AiState.Foreground = GeminiState.Foreground = busy ? Amber : active ? Accent : TelemetryGray;
+        UpdateVpnModeControls();
+        HomeBenchmark.ToolTip = BenchmarkButton.ToolTip = AdaptiveSetup.ToolTip = VpnCheckNotice;
+        if (DnsOpen) UpdateDnsIntro();
+        if (_queuedPower.HasValue && !VpnChangingRoutes && !NetworkCheckBusy) Dispatcher.InvokeAsync(RunQueuedPower);
     }
 
     private AiProfiles? _profiles;
@@ -1341,7 +1450,7 @@ public partial class MainWindow : Window
         {
             _profiles = new AiProfiles();
             RefreshServers();
-            if (_profile != null) AiDetail.Text = UiText.Get("Выберите сервисы и нажмите «Подключить».");
+            if (_profile != null) AiDetail.Text = VpnConnectHint;
         }
         catch (Exception)
         {
@@ -1363,7 +1472,9 @@ public partial class MainWindow : Window
         _changingServer = true;
         try
         {
-            _rows = _profiles.Entries.Select((e,i) => new AiServerView(e,i)).ToArray();
+            _pendingServer = null;
+            _serverEntries = _profiles.Entries.ToArray();
+            _rows = _serverEntries.Select((e,i) => new AiServerView(e,i)).ToArray();
             var groups = _rows.GroupBy(row => row.Source).OrderBy(g => g.Key == 0).ThenBy(g => g.Key)
                 .Select(g => new ServerGroup(g.Key, _profiles.FindFeed(g.Key) is { } feed
                     ? new Uri(feed.Address).IdnHost : UiText.Get("Отдельные ключи"), g.Count())).ToArray();
@@ -1395,9 +1506,9 @@ public partial class MainWindow : Window
 
     private void SortServers_Click(object sender, RoutedEventArgs e)
     {
+        _sortBySpeed = false;
         _sortByLatency = !_sortByLatency;
-        SortServers.Content = _sortByLatency ? UiText.Get("↑  По задержке") : UiText.Get("⇅  По задержке");
-        SortServers.Foreground = _sortByLatency ? Accent : StarkWhite;
+        UpdateServerSort();
         RefilterServers();
     }
 
@@ -1429,10 +1540,12 @@ public partial class MainWindow : Window
         var terms = ServerSearch.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var matches = _rows.Where(row => row.Source == source && row.Matches(terms));
         if (_sortByLatency) matches = matches.OrderBy(row => row.LatencyMs ?? int.MaxValue);
+        else if (_sortBySpeed) matches = matches.OrderByDescending(row => row.SpeedMbps ?? -1);
         var visible = matches.ToArray();
         NoMatches.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Servers.ItemsSource = visible;
-        Servers.SelectedItem = visible.FirstOrDefault(row => row.Index == _profiles?.Selected);
+        int? selected = _pendingServer?.Index ?? (_tunnel != null ? (CurrentServer.Content as AiServerView)?.Index : _profiles?.Selected);
+        Servers.SelectedItem = visible.FirstOrDefault(row => row.Index == selected);
         ServerCount.Text = UiText.Format($"Серверы  ·  {visible.Length}");
         if (FeedPicker.SelectedItem != null) FeedPicker.ScrollIntoView(FeedPicker.SelectedItem);
         if (visible.Length > 0) Servers.ScrollIntoView(scrollToSelection ? Servers.SelectedItem ?? visible[0] : visible[0]);
@@ -1442,7 +1555,7 @@ public partial class MainWindow : Window
     {
         if (_changingServer || ViewedGroup == null) return;
         _changingServer = true;
-        try { ServerSearch.Clear(); FilterServers(); }
+        try { _pendingServer = null; ServerSearch.Clear(); FilterServers(); }
         finally { _changingServer = false; }
         UpdateFeedControls();
         ShowAiPage(AiList);
@@ -1450,7 +1563,13 @@ public partial class MainWindow : Window
 
     private void ServerChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_changingServer || Servers.SelectedItem is not AiServerView row || _profiles == null) return;
+        if (_changingServer || Servers.SelectedItem is not AiServerView row || _profiles == null || ServerSwitchBusy) return;
+        if (_tunnel?.Running == true)
+        {
+            _pendingServer = ReferenceEquals(row, CurrentServer.Content) ? null : row;
+            UpdateFeedControls();
+            return;
+        }
         try
         {
             var selected = AiServices.Parse(_profiles.Entries[row.Index].Key) with { Subscription = row.FromSubscription };
@@ -1497,12 +1616,19 @@ public partial class MainWindow : Window
         FeedPanel.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
         if (current != null)
             FeedTitle.Text = UiText.Format($"Обновлено {current.Updated.ToLocalTime():dd.MM HH:mm}");
-        bool ready = _subscriptionTask == null && _aiTask == null && _tunnel == null;
-        FeedPicker.IsEnabled = OpenFeeds.IsEnabled = AddListProfile.IsEnabled = ready;
-        SyncFeed.IsEnabled = RemoveFeed.IsEnabled = ready && current != null;
-        ForgetKey.IsEnabled = ready && Servers.SelectedItem != null;
-        ServerDone.Content = Servers.SelectedItem == null ? UiText.Get("Назад") : UiText.Get("Готово");
-        AiConnect.IsEnabled = _subscriptionTask == null;
+        bool canBrowse = _subscriptionTask == null && _aiTask == null && !ServerSwitchBusy && !ServerSpeedBusy;
+        bool editable = canBrowse && _tunnel == null;
+        FeedPicker.IsEnabled = OpenFeeds.IsEnabled = canBrowse;
+        AddListProfile.IsEnabled = editable;
+        SyncFeed.IsEnabled = RemoveFeed.IsEnabled = editable && current != null;
+        ForgetKey.IsEnabled = editable && Servers.SelectedItem != null;
+        // Keep cancellation and manual disconnect available while testing a selective connection.
+        bool blockStart = NetworkCheckBusy && _profile != null && _tunnel == null && _aiTask == null;
+        AiConnect.ToolTip = blockStart ? VpnStartBlockedNotice : null;
+        ToolTipService.SetShowOnDisabled(AiConnect, blockStart);
+        AiConnect.IsEnabled = !blockStart && _subscriptionTask == null && !ServerSwitchBusy && _vpnCleanup == null &&
+            _aiTask?.IsCancellationRequested != true && (!ServerSpeedBusy || _tunnel != null);
+        UpdateServerTools(canBrowse);
     }
 
     private void ImportKey_Click(object sender, RoutedEventArgs e) => ImportValue(VpnKey.Password);
@@ -1574,7 +1700,7 @@ public partial class MainWindow : Window
         if (_profiles == null || ViewedFeed is not { } current || ViewedGroup is not { } group ||
             _subscriptionTask != null || _tunnel != null || _aiTask != null) return;
         if (MessageBox.Show(this, UiText.Format($"Удалить подписку №{group.Id} ({group.Title}) из ZapretUI?\n\nБудут удалены все её серверы ({group.Count}). Оплата у провайдера не отменяется."),
-            "AI Services",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+            "VPN",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
         try
         {
             _profiles.RemoveFeed(current.Id);
@@ -1593,7 +1719,7 @@ public partial class MainWindow : Window
         string question = row.FromSubscription
             ? UiText.Get("Удалить этот сервер? При обновлении подписки он может появиться снова.")
             : UiText.Get("Удалить выбранный ключ из сохранённых профилей?");
-        if (MessageBox.Show(this, question, "AI Services",
+        if (MessageBox.Show(this, question, "VPN",
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
         {
@@ -1609,32 +1735,55 @@ public partial class MainWindow : Window
     private AiServices.Site[] Selection() => SitesGrid.Children.OfType<CheckBox>()
         .Where(c => c.IsChecked == true).Select(c => (AiServices.Site)c.Tag).ToArray();
 
-    private void DisconnectAi()
+    private async Task DisconnectAiAsync()
     {
+        if (_vpnCleanup != null || _exiting) return;
         _aiTask?.Cancel();
-        _aiTask = null;
+        using var stopping = new CancellationTokenSource();
+        _aiTask = stopping;
         var old = _tunnel;
         _tunnel = null;
+        _vpnTesting = false;
+        // PAC and the routing mutex belong to this dispatcher. The service and
+        // Xray can take seconds to finish and must never block the dispatcher.
+        string? cleanupError = null;
+        string recoveryHint = UiText.Get("Не удалось восстановить настройки. Проверьте hosts и прокси Windows.");
         try
         {
             try { DisableVpnRoutes(); }
-            finally { old?.Dispose(); }
-            AiMessage(UiText.Get("Ядро остановлено."));
+            catch (Exception) { cleanupError = recoveryHint; }
+            if (old != null)
+            {
+                _vpnCleanup = Task.Run(old.Dispose);
+                UpdateAi();
+                try { await _vpnCleanup; }
+                catch (AiServices.ConfigError ex) { cleanupError ??= ex.Message; }
+                catch (Exception) { cleanupError ??= recoveryHint; }
+            }
+            if (!_exiting)
+                AiMessage(cleanupError ?? UiText.Get("Ядро остановлено."), cleanupError != null);
         }
-        catch (Exception) { AiMessage(UiText.Get("Не удалось восстановить настройки. Проверьте hosts и прокси Windows."), true); }
         finally
         {
-            ReleaseAi();
-            if (_refreshAfterDisconnect && !_exiting) ReloadUpdatedProfiles();
-            UpdateAi();
+            _vpnCleanup = null;
+            _aiTask = null;
+            if (!_exiting)
+            {
+                ReleaseAi();
+                if (_refreshAfterDisconnect && !ServerSwitchBusy) ReloadUpdatedProfiles();
+                UpdateAi();
+            }
         }
     }
 
     private async void AiConnect_Click(object sender, RoutedEventArgs e)
     {
+        if (_exiting || ServerSwitchBusy || _vpnCleanup != null || _aiTask?.IsCancellationRequested == true) return;
         if (_subscriptionTask != null) { _subscriptionTask.Cancel(); return; }
-        if (_tunnel != null) { DisconnectAi(); return; }
-        if (_aiTask != null) { _aiTask.Cancel(); return; }
+        _vpnUserAction++;
+        // A tunnel object exists during startup too. Only its owner can tear it down.
+        if (_aiTask != null) { _aiTask.Cancel(); UpdateAi(); return; }
+        if (_tunnel != null) { CancelServerMeasurements(); await DisconnectAiAsync(); return; }
         if (_profile == null) { ShowAiPage(AiImport); return; }
         await ConnectAiAsync();
     }
@@ -1642,15 +1791,23 @@ public partial class MainWindow : Window
     private void RecoverAiRoute()
     {
         if (AiRouting.Recover())
-            AppendLog(UiText.Get("[AI] Отключён оставшийся после завершения ZapretUI локальный сценарий прокси."));
+            AppendLog(UiText.Get("[VPN] Отключён оставшийся после завершения ZapretUI локальный сценарий прокси."));
     }
 
     private async Task ConnectAiAsync()
     {
         var sites = Selection();
-        if (sites.Length == 0 && _customSites.Length == 0) { AiMessage(UiText.Get("Выберите сервис или добавьте домен."), true); return; }
+        if (VpnFullMode) sites=[];
+        if (!HasVpnSelection) { AiMessage(UiText.Get("Выберите сервис, группу сайтов или приложение."), true); return; }
+        if (_exiting || _tunnel!=null || _aiTask!=null) return;
+        if (NetworkCheckBusy)
+        {
+            AiMessage(VpnStartBlockedNotice, true);
+            return;
+        }
         if (!AcquireAi()) { AiMessage(UiText.Get("Другой экземпляр ZapretUI управляет VPN."), true); return; }
-        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        long action = _vpnUserAction;
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(VpnFullMode || VpnHasApps ? 32 : 12));
         _aiTask = cancel;
         AiTunnel? tunnel = null;
         try
@@ -1663,49 +1820,57 @@ public partial class MainWindow : Window
             if (AiDesktop.Selected(domains))
             {
                 tunnel.Step = AiTunnel.StartupStep.Service;
-                BrokerClient.ClearDesktop();
+                await Task.Run(BrokerClient.ClearDesktop, cancel.Token);
+                cancel.Token.ThrowIfCancellationRequested();
             }
             tunnel.RouteSeen += domain => Dispatcher.InvokeAsync(() =>
             {
                 if (_tunnel != tunnel) return;
-                AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [AI / маршрут] {domain} → VPN · локальное приложение"));
+                AppendLog(UiText.Format($"[{DateTime.Now:HH:mm:ss}] [VPN / маршрут] {domain} → VPN · локальное приложение"));
             });
-            tunnel.Exited += () => Dispatcher.InvokeAsync(() =>
+            tunnel.Exited += () => Dispatcher.InvokeAsync(async () =>
             {
                 if (_tunnel != tunnel) return;
-                DisconnectAi();
-                AiMessage(UiText.Get("Ядро VPN завершило работу. Проверьте ключ и транспорт."), true);
+                await DisconnectAiAsync();
+                if (!_exiting) AiMessage(tunnel.AdapterLost && tunnel.UsesAppRouter
+                    ? VpnText("[VPN] Остановлена маршрутизация программ. Переподключите VPN.",
+                        "[VPN] App routing stopped. Reconnect your VPN.")
+                    : tunnel.AdapterLost
+                    ? VpnText("[AI_ADAPTER] Пропала связь с VPN-адаптером. Подключитесь снова.",
+                        "[AI_ADAPTER] Lost the VPN adapter. Please reconnect.")
+                    : UiText.Get("Ядро VPN завершило работу. Проверьте ключ и транспорт."), true);
             });
-            var routes=VpnSites.Routes(domains,_customSites);
-            await tunnel.StartAsync(_profile!, routes, () => EnableVpnRoutes(routes), cancel.Token, domains);
+            var routes=VpnFullMode ? Array.Empty<string>() : VpnSites.Routes(domains,_customSites);
+            await tunnel.StartAsync(_profile!, routes, () => EnableVpnRoutes(routes), cancel.Token, domains,
+                VpnFullMode, VpnFullMode ? [] : _settings.VpnApplications);
             cancel.Token.ThrowIfCancellationRequested();
-            if (sites.Contains(AiServices.Sites[0]))
-                AppendLog(UiText.Get("[AI / Gemini + Antigravity] Включены API Antigravity, WAA и Signaler. Перезапустите Antigravity."));
             if (AiDesktop.HasOpenAI(domains))
-                AppendLog(UiText.Get("[AI / OpenAI] Маршрут приложений включён. HTTPS и WebSocket · TCP 443."));
-            if (AiDesktop.HasAntigravityProxy(domains))
-                AiMessage((UiText.English ? "VPN connected. " : "VPN подключён. ") + AntigravityProxyWarning, true);
-            else AiMessage(UiText.Get("Включено для ") + string.Join(", ", sites.Select(s => s.Label).Concat(_customSites.Length>0 ? new[]{CustomLabel} : Array.Empty<string>())) +
+                AppendLog(UiText.Get("[VPN / OpenAI] Маршрут приложений включён. HTTPS и WebSocket · TCP 443."));
+            if(VpnFullMode)
+                AiMessage(VpnText("Полный VPN включён. Интернет-трафик Windows направлен через сервер.", "Full VPN connected. Windows internet traffic is routed through the server."));
+            else AiMessage(UiText.Get("Включено для ") + string.Join(", ", sites.Select(s => s.Name).Concat(_customSites.Length>0 ? new[]{CustomLabel} : Array.Empty<string>()).Concat(VpnHasApps ? new[]{AppsLabel} : Array.Empty<string>())) +
                 UiText.Get(". Маршрут действует для новых соединений."));
         }
         catch (Exception ex)
         {
             if (_tunnel != tunnel) return;
             string message = AiTunnel.Failure(tunnel?.Step ?? AiTunnel.StartupStep.Core,ex,UiText.English);
-            DisconnectAi();
-            AiMessage(message, true);
+            bool cancelled = cancel.IsCancellationRequested && _vpnUserAction != action;
+            if (!cancelled && ex is OperationCanceledException)
+                message = VpnText("Не удалось подключить VPN за отведённое время. Повторите попытку.",
+                    "The VPN connection timed out. Please try again.");
+            await DisconnectAiAsync();
+            if (!_exiting) AiMessage(cancelled ? UiText.Get("Запуск прерван.") : message, !cancelled);
         }
         finally { if (_aiTask == cancel) { _aiTask = null; UpdateAi(); } }
     }
-
-    private static string AntigravityProxyWarning => UiText.English
-        ? "AG_LS_PROXY may override Antigravity routing. Check AI Unlocker and restart Antigravity."
-        : "AG_LS_PROXY может менять маршрут Antigravity. Проверьте настройки AI Unlocker и перезапустите Antigravity.";
 
     private async void TestAi_Click(object sender, RoutedEventArgs e)
     {
         if (_tunnel is not { Running:true } tunnel || _aiTask != null) return;
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        long action = _vpnUserAction;
+        _vpnTesting = true;
         _aiTask = cancel;
         UpdateAi();
         AiMessage(UiText.Get("Проверяю HTTPS через ваш сервер без входа в аккаунт…"));
@@ -1714,9 +1879,6 @@ public partial class MainWindow : Window
             try
             {
                 int status = await tunnel.TestAsync(domain, cancel.Token);
-                // A protected API can reject an anonymous request at its root.
-                if (name == "Antigravity" && status is 401 or 404)
-                    return (UiText.English ? $"Antigravity API responded ({status})" : $"API Antigravity ответил ({status})", false);
                 return ($"{name} HTTP {status}", status != 200);
             }
             catch (OperationCanceledException) { return (UiText.Format($"{name} тайм-аут"), true); }
@@ -1725,22 +1887,43 @@ public partial class MainWindow : Window
         try
         {
             var selected = Selection();
+            if(tunnel.UsesAdapter || tunnel.UsesAppRouter)
+            {
+                bool ready;
+                try {ready=await AiTunnel.AdapterReadyAsync(cancel.Token);}
+                catch {ready=false;}
+                if (_aiTask!=cancel || cancel.IsCancellationRequested) return;
+                var result=await Test("VPN","speed.cloudflare.com");
+                var state=tunnel.UsesAppRouter
+                    ? ready ? VpnText("Фильтр приложений запущен","App filter running") : VpnText("Фильтр приложений недоступен","App filter unavailable")
+                    : ready ? VpnText("Адаптер работает","Adapter ready") : VpnText("Адаптер недоступен","Adapter unavailable");
+                if (_aiTask==cancel && !cancel.IsCancellationRequested)
+                    AiMessage(state +
+                        " · " + result.Message + VpnText(". Проверьте новое соединение в приложении.",". Check a new connection in your app."), !ready || result.Warning);
+                return;
+            }
             if(selected.Length==0)
             {
                 AiMessage(UiText.Get("Проверка доступна для встроенных сервисов. Свои сайты откройте в браузере."));
                 return;
             }
-            var probes = selected.Select(s => Test(s.Name, s.Domains[0])).ToList();
-            var domains = AiServices.DomainsFor(selected);
-            if (AiDesktop.HasAntigravityProxy(domains))
-                probes.Add(Task.FromResult((AntigravityProxyWarning, true)));
-            else if (AiDesktop.HasAntigravity(domains))
-                probes.Add(Test("Antigravity", "daily-cloudcode-pa.googleapis.com"));
-            var results = await Task.WhenAll(probes);
-            if (_aiTask == cancel) AiMessage(string.Join(" · ", results.Select(x => x.Message)) + UiText.Get(". Доступ к чату не проверен."),
+            var results = await Task.WhenAll(selected.Select(s => Test(s.Name, s.Domains[0])));
+            if (_aiTask == cancel && !cancel.IsCancellationRequested) AiMessage(string.Join(" · ", results.Select(x => x.Message)) + UiText.Get(". Доступ к чату не проверен."),
                 results.Any(x => x.Warning));
         }
-        finally { if (_aiTask == cancel) { _aiTask = null; UpdateAi(); } }
+        finally
+        {
+            if (_aiTask == cancel && !_exiting)
+            {
+                _aiTask = null;
+                _vpnTesting = false;
+                if (cancel.IsCancellationRequested && _tunnel == tunnel)
+                    AiMessage(action != _vpnUserAction
+                        ? VpnText("Проверка отменена. VPN остаётся подключён.","Test cancelled. VPN remains connected.")
+                        : VpnText("Время проверки истекло.","The check timed out."), action == _vpnUserAction);
+                UpdateAi();
+            }
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -1761,6 +1944,7 @@ public partial class MainWindow : Window
         try
         {
             _exiting = true;
+            CancelServerMeasurements();
             _healthTask?.Cancel();
             _releaseTimer.Stop();
             _releaseLifetime.Cancel();
@@ -1775,8 +1959,19 @@ public partial class MainWindow : Window
             _benchmarkCts?.Cancel();
             _pingTask?.Cancel();
             _subscriptionTask?.Cancel();
-            if (_tunnel != null) DisconnectAi();
+            _aiTask?.Cancel();
+            // Only wait on the worker itself at final shutdown, never its UI continuation.
+            try { _vpnCleanup?.GetAwaiter().GetResult(); } catch (Exception) { }
+            if (_tunnel != null)
+            {
+                var old = _tunnel;
+                _tunnel = null;
+                try { DisableVpnRoutes(); } catch (Exception) { }
+                try { old.Dispose(); } catch (Exception) { }
+            }
+            _vpnCleanup = null;
             SyncVideo(false);
+            ReleaseAi();
             _profile = null;
             VpnKey.Clear();
         }

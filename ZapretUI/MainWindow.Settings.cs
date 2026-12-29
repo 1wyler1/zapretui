@@ -155,7 +155,7 @@ public partial class MainWindow
 
     private void ResetPrefs_Click(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, UiText.Format($"Восстановить заставку, движение волн, тему «{Themes[Services.AppSettings.DefaultTheme].Name}», сворачивание в трей и уведомления?\n\nАвтозапуск, настройки AI Services, стратегии, домены и VPN-профили сохранятся."),
+        if (MessageBox.Show(this, UiText.Format($"Восстановить заставку, движение волн, тему «{Themes[Services.AppSettings.DefaultTheme].Name}», сворачивание в трей и уведомления?\n\nАвтозапуск, настройки VPN, стратегии, домены и VPN-профили сохранятся."),
                 UiText.Get("Сброс настроек"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         TrayPref.IsChecked = AlertsPref.IsChecked = IntroPref.IsChecked = WavesPref.IsChecked = true;
         ThemeOptions.Children.OfType<RadioButton>().First(c => (string)c.Tag == Services.AppSettings.DefaultTheme).IsChecked = true;

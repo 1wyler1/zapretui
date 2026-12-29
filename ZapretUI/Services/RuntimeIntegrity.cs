@@ -14,18 +14,23 @@ internal sealed class RuntimeIntegrity : IDisposable
         {
             using var manifest = new StreamReader(typeof(RuntimeIntegrity).Assembly
                 .GetManifestResourceStream("ZapretUI.runtime.sha256") ?? throw new InvalidDataException());
+            const string appRouter = "bin/" + VpnTunnel.AppBinary;
+            bool routerVerified = false;
             while (manifest.ReadLine() is { } line)
             {
                 string relative = line[66..];
-                if (!includeVpn && relative.StartsWith("ai/")) continue;
+                // The strategy engine doesn't load the separate VPN helper, even
+                // though it lives beside WinDivert so it can share the same DLL.
+                if (!includeVpn && (relative.StartsWith("ai/", StringComparison.Ordinal) || relative == appRouter)) continue;
                 string path = Path.Combine(core,relative);
                 SafeFiles.Check(path);
                 var input = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
                 result._locks.Add(input);
                 if (!Convert.ToHexString(SHA256.HashData(input)).Equals(line[..64],StringComparison.Ordinal))
                     throw new InvalidDataException(relative);
+                if (relative == appRouter) routerVerified = true;
             }
-            if (result._locks.Count < 43) throw new InvalidDataException();
+            if (result._locks.Count < 43 || (includeVpn && !routerVerified)) throw new InvalidDataException();
             return result;
         }
         catch (Exception ex)

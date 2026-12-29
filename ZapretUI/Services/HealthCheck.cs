@@ -21,6 +21,7 @@ internal sealed record HealthItem(string Name, string Detail, HealthLevel Level)
 internal static partial class HealthCheck
 {
     internal static readonly string[] Required = ["bin/winws2.exe","bin/WinDivert.dll","bin/WinDivert64.sys",
+        "bin/"+VpnTunnel.AppBinary,"ai/wintun.dll",
         "bin/cygwin1.dll","lua/zapret-lib.lua","lua/zapret-antidpi.lua","lists/list-google.txt",
         "lists/list-general.txt","lists/ipset-all.txt","ai/xray.exe","lua/blobs.lua",
         "lists/list-exclude.txt","lists/ipset-exclude.txt","lists/ipset-telegram.txt"];
@@ -33,8 +34,8 @@ internal static partial class HealthCheck
     {
         string name=L("Системный прокси","System proxy");
         if ((flags & 2)!=0 || ((flags & 4)!=0 && !own))
-            return new(name,L("Включён сторонний прокси или PAC. Это может влиять на AI Services.",
-                "An external proxy or PAC is active. This can affect AI Services."),Warn);
+            return new(name,L("Включён сторонний прокси или PAC. Это может влиять на VPN.",
+                "An external proxy or PAC is active. This can affect VPN."),Warn);
         if (expected && ((flags & 4)==0 || !own))
             return new(name,L("Маршрут ZapretUI изменился. Переподключите сервис.","ZapretUI route changed. Reconnect the service."),Warn);
         return new(name,own && (flags & 4)!=0 ? L("Используется сценарий ZapretUI.","ZapretUI PAC is active.") :

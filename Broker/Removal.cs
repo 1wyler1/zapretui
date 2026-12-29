@@ -46,6 +46,7 @@ internal static class Removal
     internal static bool WaitForWorkers(string home) =>
         WaitForImage(Path.Combine(home,"ZapretUI.Service.exe"),false,5000) &&
         WaitForImage(Path.Combine(RunnerPaths.RuntimePath(home),"bin","winws2.exe"),false,4000) &&
+        WaitForImage(Path.Combine(RunnerPaths.RuntimePath(home),"bin",VpnTunnel.AppBinary),false,4000) &&
         WaitForImage(Path.Combine(RunnerPaths.RuntimePath(ClientPackage.Folder(home)),"ai","xray.exe"),false,4000);
 
     internal static bool IsOwnDriver(string home, string? image)

@@ -12,9 +12,12 @@
 
 ## Системные компоненты и исходный код
 
+- **ProxyBridge для Windows** · Anof-cyber/InterceptSuite, MIT. В [фильтре приложений](AppRouterSource/) адаптирован код передачи данных через IOCP и подход к маршрутизации соединений из [исходного проекта](https://github.com/InterceptSuite/ProxyBridge/tree/27e192086903b92b625e23b82b52b3791b26968a/Windows/src). Подробности в [уведомлении](AppRouterSource/NOTICE.md).
+
 - **WinDivert** · basil00 и участники WinDivert. Для распространения выбрана LGPL-3.0. [Исходники 2.2.2](https://github.com/basil00/WinDivert/tree/v2.2.2) · [архив исходников](https://github.com/basil00/WinDivert/archive/refs/tags/v2.2.2.zip) · [официальная сборка](https://github.com/basil00/WinDivert/releases/tag/v2.2.2). Драйвер WinDivert64.sys совпадает с версией x64 из WinDivert-2.2.2-A. В поставляемой WinDivert.dll относительно этой сборки изменены только поля DllCharacteristics (установлен DYNAMIC_BASE) и CheckSum заголовка PE. Исходный код библиотеки для этих изменений менять не требуется.
 - **Cygwin** · Red Hat и участники Cygwin. Библиотека cygwin1.dll 3.4.10 распространяется по LGPL-3.0-or-later с [исключением для независимых модулей](https://cygwin.com/licensing.html). [Исходный код и инструкции сборки](https://github.com/cygwin/cygwin/tree/cygwin-3.4.10) · [архив исходников](https://github.com/cygwin/cygwin/archive/refs/tags/cygwin-3.4.10.tar.gz). Уведомления Newlib приложены отдельно в общем файле лицензий.
 - **Xray-core** · XTLS и участники проекта, MPL-2.0. В комплекте используется неизменённый xray.exe v26.11.9. [Исходный код](https://github.com/XTLS/Xray-core/tree/v26.11.9) · [архив исходников](https://github.com/XTLS/Xray-core/archive/refs/tags/v26.11.9.zip). Копия лицензии также находится в core/ai/LICENSE.txt.
+- **Wintun** 0.14.1 x64 · WireGuard LLC. Неизменённая библиотека виртуального адаптера. [Сайт](https://www.wintun.net/) · [лицензия для готовых бинарных файлов](ZapretUI/core/ai/LICENSE-Wintun.txt).
 - **.NET и Windows Desktop** · .NET Foundation и участники, MIT. [Среда выполнения](https://github.com/dotnet/runtime), [WPF](https://github.com/dotnet/wpf) и [Windows Forms](https://github.com/dotnet/winforms). Включены уведомления среды выполнения .NET 8 для Windows x64.
 
 ## Оформление
@@ -26,6 +29,8 @@
 
 ## English · Third-party notices
 
+- **ProxyBridge for Windows** · Anof-cyber/InterceptSuite, MIT. The [app routing helper](AppRouterSource/) adapts IOCP relay code and connection routing techniques from [ProxyBridge](https://github.com/InterceptSuite/ProxyBridge/tree/27e192086903b92b625e23b82b52b3791b26968a/Windows/src). See [notice](AppRouterSource/NOTICE.md).
+
 The [MIT license](LICENSE) covers original ZapretUI code by 1wyler1 Third-party components retain their own terms. See [full notices and license texts](THIRD_PARTY_LICENSES.txt). Names and trademarks belong to their owners.
 
 - **Zapret2** by bol-van, MIT. Based on [1.0.7](https://github.com/bol-van/zapret2/tree/038c97e5819df10f8e8c22a2f1fffe57f2f7379b). ZapretUI uses Lua scripts and a modified winws2 with changes to list checks, diagnostics and connection handling.
@@ -35,6 +40,7 @@ The [MIT license](LICENSE) covers original ZapretUI code by 1wyler1 Third-party 
 - **WinDivert** by basil00 and contributors, distributed under LGPL-3.0. [Source archive](https://github.com/basil00/WinDivert/archive/refs/tags/v2.2.2.zip). The x64 driver matches WinDivert-2.2.2-A. Only the DLL’s PE DllCharacteristics (DYNAMIC_BASE enabled) and CheckSum fields differ from that release.
 - **Cygwin** by Red Hat and contributors, LGPL-3.0-or-later with the [independent module exception](https://cygwin.com/licensing.html). [3.4.10 source archive](https://github.com/cygwin/cygwin/archive/refs/tags/cygwin-3.4.10.tar.gz). Newlib notices are included.
 - **Xray-core** by XTLS and contributors, MPL-2.0. Unmodified v26.11.9. [Source archive](https://github.com/XTLS/Xray-core/archive/refs/tags/v26.11.9.zip).
+- **Wintun** 0.14.1 x64 by WireGuard LLC. Unmodified virtual adapter library. [Website](https://www.wintun.net/) · [Prebuilt Binaries License](ZapretUI/core/ai/LICENSE-Wintun.txt).
 - **.NET and Windows Desktop** by .NET Foundation and contributors, MIT. Runtime notices are included.
 - **Twemoji 17.0.2** by Twitter, Inc. and [contributors](https://github.com/jdecked/twemoji), unmodified emoji artwork under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). **Lobe Icons 2.13.0** by [LobeHub](https://github.com/lobehub/lobe-icons), MIT.
 

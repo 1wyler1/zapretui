@@ -105,6 +105,17 @@ internal static class UpdateChecks
         }
         check(GitHubUpdates.Verify(dnsManifest,dnsVersion,pub)==null,"no repeat of 1.1.3");
         check(GitHubUpdates.Verify(twitchManifest,dnsVersion,pub)==null,"no downgrade to 1.1.2");
+        var vpnVersion=new Version(1,1,4);
+        var vpnData=JsonSerializer.SerializeToUtf8Bytes(r with {Version="1.1.4"});
+        var vpnManifest=JsonSerializer.SerializeToUtf8Bytes(new {Data=vpnData,Signature=key.SignData(vpnData,HashAlgorithmName.SHA256)});
+        foreach(var old in new[]{current,new Version(1,0,1),new Version(1,0,2),new Version(1,0,3),
+            new Version(1,0,4),latest,five,next,sixty,oneTen,patch,twitchVersion,dnsVersion})
+        {
+            check(GitHubUpdates.Verify(vpnManifest,old,pub)?.Version=="1.1.4","VPN upgrade from "+old);
+            check(ReleaseHistory.Previous("1.1.4|"+old+".0",vpnVersion)==old,"VPN release marker "+old);
+        }
+        check(GitHubUpdates.Verify(vpnManifest,vpnVersion,pub)==null,"no repeat of 1.1.4");
+        check(GitHubUpdates.Verify(dnsManifest,vpnVersion,pub)==null,"no downgrade to 1.1.3");
         signature[0]^=1;
         try {GitHubUpdates.Verify(Pack(),current,pub);check(false,"bad signature");}
         catch(CryptographicException){check(true,"bad signature rejected");}

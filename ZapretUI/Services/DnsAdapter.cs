@@ -49,6 +49,10 @@ internal static class DnsAdapter
     [DllImport("iphlpapi.dll")]
     private static extern uint GetBestInterface(uint destination, out uint index);
 
+    internal static uint Route(string ip) =>
+        GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse(ip).GetAddressBytes()), out uint index) == 0
+            ? index : 0;
+
     internal static Guid Current() => Current(DnsCatalog.All[0]);
 
     internal static Guid Current(DnsProvider provider)
@@ -56,9 +60,6 @@ internal static class DnsAdapter
         if (!Supported) return Guid.Empty;
         try
         {
-            static uint Route(string ip) =>
-                GetBestInterface(BitConverter.ToUInt32(IPAddress.Parse(ip).GetAddressBytes()), out uint index) == 0
-                    ? index : 0;
             uint selected = Route(provider.Address(Encrypted));
             if (selected == 0 || selected != Route("1.1.1.1") || selected != Route("8.8.8.8")) return Guid.Empty;
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())

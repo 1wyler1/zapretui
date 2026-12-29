@@ -22,29 +22,12 @@ internal static class AiDesktop
         "platform.openai.com", "codex.openai.com"
     }.Select((name,i) => new Target(name, $"127.74.26.{i+1}")).ToArray();
 
-    // Consumer API endpoints only. Never redirect accounts.google.com or the global OAuth token endpoint.
-    internal static readonly Target[] Antigravity = new[]
-    {
-        "aicode.googleapis.com", "daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com"
-    }.Select((name,i) => new Target(name, $"127.74.27.{i+1}")).ToArray();
-
-    // Read persistent scopes. Our own process may still have a stale inherited value.
-    internal static bool HasAntigravityProxy(string[] domains, string? user, string? machine) =>
-        HasAntigravity(domains) && (!string.IsNullOrWhiteSpace(user) || !string.IsNullOrWhiteSpace(machine));
-
-    internal static bool HasAntigravityProxy(string[] domains) =>
-        HasAntigravityProxy(domains, Environment.GetEnvironmentVariable("AG_LS_PROXY", EnvironmentVariableTarget.User),
-            Environment.GetEnvironmentVariable("AG_LS_PROXY", EnvironmentVariableTarget.Machine));
-
     internal static bool HasOpenAI(string[] domains) => domains.Contains("chatgpt.com");
-    internal static bool HasAntigravity(string[] domains) =>
-        domains.Contains("gemini.google.com") && Antigravity.All(t => domains.Contains(t.Name));
-    internal static bool Selected(string[] domains) => HasOpenAI(domains) || HasAntigravity(domains);
+    internal static bool Selected(string[] domains) => HasOpenAI(domains);
 
     internal static IEnumerable<Target> For(string[] domains)
     {
         if (HasOpenAI(domains)) foreach (var target in OpenAI) yield return target;
-        if (HasAntigravity(domains)) foreach (var target in Antigravity) yield return target;
     }
 
     internal static IEnumerable<object> Listeners(string[] domains)
@@ -65,7 +48,12 @@ internal static class AiDesktop
             string.Join("\r\n", Targets.Select(t => t.Address+" "+t.Name))+"\r\n"+End+"\r\n";
     }
     private static readonly Group OpenAIGroup = new("OpenAI", OpenAI);
-    private static readonly Group AntigravityGroup = new("Antigravity", Antigravity);
+    // Cleanup only. Match the exact block written by previous installs on upgrade or uninstall.
+    private static readonly Group LegacyAntigravityGroup = new("Antigravity", [
+        new("aicode.googleapis.com", "127.74.27.1"),
+        new("daily-cloudcode-pa.googleapis.com", "127.74.27.2"),
+        new("cloudcode-pa.googleapis.com", "127.74.27.3")
+    ]);
 
     internal static bool Clear(string? file = null) => Apply([],file);
 
@@ -77,7 +65,7 @@ internal static class AiDesktop
         byte[] before = File.ReadAllBytes(path);
         string current = Encoding.Latin1.GetString(before);
         string clean = current;
-        foreach (var group in new[] { OpenAIGroup, AntigravityGroup })
+        foreach (var group in new[] { OpenAIGroup, LegacyAntigravityGroup })
         {
             clean = clean.Replace(group.Block, "", StringComparison.Ordinal);
             if (clean.Contains(group.Begin) || clean.Contains(group.End))
@@ -98,8 +86,7 @@ internal static class AiDesktop
                     throw new AiServices.ConfigError(UiText.Get("В hosts уже есть запись для выбранного сервиса или адреса моста. Она сохранена."));
             }
         }
-        var updated = clean + (HasOpenAI(domains) ? OpenAIGroup.Block : "") +
-            (HasAntigravity(domains) ? AntigravityGroup.Block : "");
+        var updated = clean + (HasOpenAI(domains) ? OpenAIGroup.Block : "");
         if (updated == current) return false;
         if ((File.GetAttributes(path) & (FileAttributes.ReadOnly | FileAttributes.ReparsePoint)) != 0)
             throw new IOException();
@@ -120,7 +107,7 @@ internal static class AiDesktop
         {
             if (i>0) await Task.Delay(300,ct);
             bool ready = true;
-            foreach (var target in For(domains).Where(t => OpenAI.Take(4).Contains(t) || Antigravity.Contains(t)))
+            foreach (var target in For(domains).Take(4))
             {
                 var ips = await Dns.GetHostAddressesAsync(target.Name,ct);
                 if (ips.Length == 0 || ips.Any(ip => !ip.Equals(IPAddress.Parse(target.Address))))

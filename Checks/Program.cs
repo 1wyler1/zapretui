@@ -104,7 +104,11 @@ void Reject(Action action,string test)
     Check(cfg.Contains("domain:example.org") && !cfg.Contains("dokodemo-door"),"custom domains never create desktop listeners");
     var mix=AiServices.DomainsFor([AiServices.Sites[0]]);
     var mixedVpn=AiServices.Config(profile,[..mix,"example.org"],10801,10802,mix);
-    Check(mixedVpn.Contains("domain:example.org") && mixedVpn.Contains("dokodemo-door"),"AI plus custom");
+    Check(mixedVpn.Contains("domain:example.org") && mixedVpn.Contains("domain:gemini.google.com") &&
+        !mixedVpn.Contains("dokodemo-door"),"Gemini plus custom stays browser-only");
+    var openAiSites=AiServices.DomainsFor([AiServices.Sites.Single(site=>site.Name=="ChatGPT + Codex")]);
+    var desktopVpn=AiServices.Config(profile,[..openAiSites,"example.org"],10801,10802,openAiSites);
+    Check(desktopVpn.Contains("domain:example.org") && desktopVpn.Contains("dokodemo-door"),"OpenAI plus custom");
     Check(AiTunnel.ObservedRoute("test accepted //example.org:443 [local -> vpn]",mix)==null,"custom routes not logged");
     foreach (string input in new[]{"twitch.tv","https://WWW.TWITCH.TV/test?x=private","twitch.tv\nTTvnw.net"})
     {
@@ -683,6 +687,11 @@ Check(!optedIn.UseVideoRelay(false,false,false) && !optedIn.UseVideoRelay(true,t
 Check(!AiRouting.Script(["chatgpt.com"],8080).Contains("googlevideo.com"),"AI only keeps native video route");
 const string cdn="rr2---sn-c35z.googlevideo.com";
 Check(VideoRelay.Destination($"CONNECT {cdn}:443 HTTP/1.1")==cdn,"video authority");
+await VideoDnsChecks.Run(Check);
+VideoRelayChecks.Run(Check);
+await VideoRelayChecks.SampleAsync(Check);
+DnsSelectionChecks.Run(Check);
+VideoRoutingChecks.Run(Check);
 foreach(string host in new[]{"127.0.0.1:443","notgooglevideo.com:443",cdn+":80",cdn+".example.org:443","other@"+cdn+":443","youtube.com:443"})
     Check(VideoRelay.Destination($"CONNECT {host} HTTP/1.1")==null,"reject "+host);
 foreach (string ip in new[]{"127.0.0.1","169.254.169.254","10.0.0.1","192.168.1.1","::1","fc00::1","::ffff:127.0.0.1","fe80::1"})
@@ -818,41 +827,47 @@ try
     Reject(()=>AiDesktop.Apply(["chatgpt.com"],file),"existing host");
     {
         var gem = AiServices.Sites.Single(s=>s.Name=="Gemini");
-        Check(gem.Label=="Gemini + Antigravity","Gemini selection key retained");
+        var savedSelection=JsonSerializer.Deserialize<AppSettings>("{\"AiSelectedSites\":[\"Gemini\"]}")!;
+        Check(savedSelection.AiSelectedSites!.Contains(gem.Name),"Gemini selection key retained");
         var ai = AiServices.DomainsFor([gem]);
         var both = AiServices.DomainsFor([gem,AiServices.Sites.Single(s=>s.Name=="ChatGPT + Codex")]);
         var other = AiServices.DomainsFor(AiServices.Sites.Where(s=>s.Name is "Claude" or "AI Studio").ToArray());
-        Check(AiDesktop.HasAntigravityProxy(ai,"http://127.0.0.1:53129",null),"user AG proxy");
-        Check(AiDesktop.HasAntigravityProxy(both,null,"proxy"),"machine AG proxy");
-        Check(!AiDesktop.HasAntigravityProxy(other,"proxy",null),"AG proxy unrelated");
-        Check(!AiDesktop.HasAntigravityProxy(ai," ",null),"no AG proxy");
-        Check(AiDesktop.Selected(ai) && !AiDesktop.HasOpenAI(ai),"Google independent desktop");
+        Check(!AiDesktop.Selected(ai) && !AiDesktop.Listeners(ai).Any(),"Gemini does not require desktop routing");
         Check(!AiDesktop.Selected(other) && !AiDesktop.Listeners(other).Any(),"unrelated services");
-        Check(AiDesktop.For(ai).Count()==3 && AiDesktop.For(both).Count()==18,"combined desktop listeners");
+        Check(AiDesktop.For(both).Count()==15 && AiDesktop.For(both).SequenceEqual(AiDesktop.For(["chatgpt.com"])),"only OpenAI desktop listeners");
         Check(!ai.Any(d=>d is "google.com" or "googleapis.com" or "oauth2.googleapis.com" or "accounts.google.com" or "businessaicode.googleapis.com"),"no shared sign-in route");
         var script=AiRouting.Script(ai,10809);
         var config=AiServices.Config(AiServices.Parse("trojan://test@vpn.example.invalid:443"),ai,12344,12345);
         using var json = JsonDocument.Parse(config);
         var inbound=json.RootElement.GetProperty("inbounds").EnumerateArray().Where(x=>x.GetProperty("protocol").GetString()=="dokodemo-door").ToArray();
-        Check(inbound.Length==3,"Google Xray count");
-        foreach(var t in AiDesktop.Antigravity)
+        Check(inbound.Length==0,"Gemini Xray count");
+        Check(ai.Length==11 && ai[0]=="gemini.google.com","Gemini web targets and probe");
+        foreach(var name in ai)
+            Check(script.Contains(name) && config.Contains("domain:"+name),"Gemini PAC and VPN "+name);
+        string[] oldApi=["aicode.googleapis.com","daily-cloudcode-pa.googleapis.com","cloudcode-pa.googleapis.com"];
+        var allBuiltins=AiServices.DomainsFor(AiServices.Sites);
+        foreach(var name in oldApi)
         {
-            Check(script.Contains(t.Name) && config.Contains("domain:"+t.Name),"Google PAC and VPN "+t.Name);
-            Check(inbound.Any(x=>x.GetProperty("listen").GetString()==t.Address && x.GetProperty("settings").GetProperty("address").GetString()==t.Name),"TCP listener "+t.Name);
-            var access="local accepted tcp:example [app-"+t.Name+" -> vpn]";
-            Check(AiTunnel.ObservedRoute(access,ai)=="TCP · "+t.Name && AiTunnel.ObservedRoute(access,other)==null,"route label");
+            Check(!allBuiltins.Contains(name) && !script.Contains(name) && !config.Contains(name),"retired VPN target "+name);
+            Check(AiTunnel.ObservedRoute("local accepted tcp:example [app-"+name+" -> vpn]",both)==null,"retired route label");
         }
+        Check(!AiDesktop.Selected([..ai,..oldApi]),"old domains cannot re-enable desktop integration");
+        Check(VpnSites.Routes(ai,[oldApi[0]]).Contains(oldApi[0]),"explicit custom route is preserved");
         var old=Encoding.UTF8.GetBytes("# Тест\r\n192.0.2.2 example.org\n");
         File.WriteAllBytes(file,old);
-        Check(AiDesktop.Apply(ai,file) && !File.ReadAllText(file).Contains("chatgpt.com"),"Google only");
-        Check(!AiDesktop.Apply(ai,file),"Google idempotent");
-        Check(AiDesktop.Apply(both,file) && File.ReadAllText(file).Contains("chatgpt.com"),"add OpenAI");
-        Check(AiDesktop.Apply(["chatgpt.com"],file) && !File.ReadAllText(file).Contains("aicode.googleapis.com"),"drop Google");
-        AiDesktop.Apply(both,file);
+        Check(!AiDesktop.Apply(ai,file) && File.ReadAllBytes(file).SequenceEqual(old),"Gemini leaves hosts alone");
+        const string retiredBlock="\r\n# ZapretUI Antigravity desktop v1 BEGIN\r\n127.74.27.1 aicode.googleapis.com\r\n"+
+            "127.74.27.2 daily-cloudcode-pa.googleapis.com\r\n127.74.27.3 cloudcode-pa.googleapis.com\r\n# ZapretUI Antigravity desktop v1 END\r\n";
+        File.AppendAllText(file,retiredBlock);
+        Check(AiDesktop.Clear(file) && File.ReadAllBytes(file).SequenceEqual(old),"remove legacy hosts block on upgrade");
+        Check(AiDesktop.Apply(both,file) && File.ReadAllText(file).Contains("chatgpt.com") &&
+            !File.ReadAllText(file).Contains("127.74.27."),"only add OpenAI");
+        var withOpenAI=File.ReadAllBytes(file);
+        File.AppendAllText(file,retiredBlock);
+        Check(AiDesktop.Apply(both,file) && File.ReadAllBytes(file).SequenceEqual(withOpenAI),"keep OpenAI on upgrade");
         Check(AiDesktop.Clear(file) && File.ReadAllBytes(file).SequenceEqual(old),"joint cleanup");
         File.WriteAllText(file,"192.0.2.2 AICODE.GOOGLEAPIS.COM.");
-        Reject(()=>AiDesktop.Apply(ai,file),"preserve Google host");
-        Check(File.ReadAllText(file)=="192.0.2.2 AICODE.GOOGLEAPIS.COM.","conflict atomicity");
+        Check(!AiDesktop.Apply(ai,file) && File.ReadAllText(file)=="192.0.2.2 AICODE.GOOGLEAPIS.COM.","preserve manually added host");
         File.WriteAllText(file,"# ZapretUI Antigravity desktop v1 BEGIN\nother");
         Reject(()=>AiDesktop.Clear(file),"preserve incomplete block");
     }
@@ -920,6 +935,10 @@ finally
     foreach (var name in new[]{"synthetic-hosts","profiles","profiles.lock","auto-feeds","auto-feeds.lock"})File.Delete(Path.Combine(root,name));
     Directory.Delete(root);
 }
+VpnGroupChecks.Run(Check);
+VpnTunnelChecks.Run(Check);
+await VpnTunnelChecks.HandoverAsync(Check);
+await VpnServerChecks.RunAsync(Check);
 await SecurityChecks.Run(Check,Reject,args);
 LanguageChecks.Run(Check);
 await TransferChecks.Run(Check);

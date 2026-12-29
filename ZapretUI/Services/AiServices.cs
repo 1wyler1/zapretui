@@ -8,11 +8,8 @@ namespace ZapretUI.Services;
 
 internal static class AiServices
 {
-    internal sealed record Site(string Name, string[] Domains)
-    {
-        // Name is also the persisted selection key for older versions.
-        internal string Label => Name == "Gemini" ? "Gemini + Antigravity" : Name;
-    }
+    // Name is also the persisted selection key for older versions.
+    internal sealed record Site(string Name, string[] Domains);
     internal static string[] DomainsFor(Site[] sites) =>
         sites.SelectMany(s => s.Domains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -21,8 +18,7 @@ internal static class AiServices
         new("Gemini", ["gemini.google.com", "gemini.gstatic.com", "geminiweb-pa.clients.google.com",
             "geminiweb-pa.clients6.google.com", "geminiweb-pa.googleapis.com", "bard.google.com",
             "generativelanguage.googleapis.com", "proactivebackend-pa.googleapis.com", "robinfrontend-pa.googleapis.com",
-            "waa-pa.clients6.google.com", "signaler-pa.clients6.google.com",
-            .. AiDesktop.Antigravity.Select(t => t.Name)]),
+            "waa-pa.clients6.google.com", "signaler-pa.clients6.google.com"]),
         new("ChatGPT + Codex", ["chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com"]),
         new("Claude", ["claude.ai", "claudeusercontent.com"]),
         new("AI Studio", ["aistudio.google.com", "generativelanguage.googleapis.com",
@@ -231,6 +227,16 @@ internal static class AiServices
             settings = new { servers = new[] { new { address = server.IdnHost, port = server.Port, method, password } } } });
     }
 
+    private static IEnumerable<object> RoutingRules(string[] domains,bool diagnostic)
+    {
+        if(domains.Length>0)
+            yield return new { type = "field", domain = domains.Select(d => "domain:" + d).ToArray(),
+                network = "tcp", port = "443", outboundTag = "vpn" };
+        if(diagnostic)
+            yield return new { type="field", inboundTag=new[]{"diagnostic"}, domain=new[]{"full:speed.cloudflare.com"},
+                network="tcp", port="443", outboundTag="vpn" };
+    }
+
     internal static string Config(Profile profile, string[] domains, int port, int? checkPort = null, string[]? desktopDomains = null) =>
         JsonSerializer.Serialize(new
         {
@@ -239,9 +245,7 @@ internal static class AiServices
                 new { listen = "127.0.0.1", port = checkPort ?? 0, protocol = "http", tag = "diagnostic" }
             }.Take(checkPort.HasValue ? 2 : 1).Cast<object>().Concat(AiDesktop.Listeners(desktopDomains ?? domains)),
             outbounds = new object[] { new { protocol = "blackhole", tag = "deny" }, profile.Outbound },
-            routing = new { domainStrategy = "AsIs", rules = new[] {
-                new { type = "field", domain = domains.Select(d => "domain:" + d).ToArray(),
-                    network = "tcp", port = "443", outboundTag = "vpn" } } }
+            routing = new { domainStrategy = "AsIs", rules = RoutingRules(domains,checkPort.HasValue) }
         });
 
     // Remove only tagged entries from older versions, preserving the original bytes.

@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ZapretUI — управление Zapret для Windows</title>
-<meta name="description" content="Подбор стратегии Zapret, правила для сайтов, мост Telegram и подключение нейросетей через свой VPN в одном приложении для Windows.">
+<meta name="description" content="Подбор стратегии Zapret, мост Telegram и свой VPN для сайтов, программ или всей системы Windows.">
 <link rel="icon" href="assets/site/images/z.svg?v=12"><style>*{box-sizing:border-box}
 :root{color-scheme:dark;--mint:#ff9779;--line:#39272f;scroll-behavior:smooth}
 body{margin:0;background:#180f13;color:#fff7f5;font:16px/1.55 "Segoe UI",Arial,sans-serif}
@@ -245,7 +245,7 @@ h1{font-size:14vw}.lead p{max-width:360px}dialog img{min-width:720px}dialog butt
 <div class="lead">
 <h1 aria-label="ZapretUI"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MCAzMiI+PGxpbmVhckdyYWRpZW50IGlkPSJzIiB4Mj0iLjI4IiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmYmY5MCIvPjxzdG9wIG9mZnNldD0iLjUiIHN0b3AtY29sb3I9IiNmZjgzNmYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNmZjQ4NmUiLz48L2xpbmVhckdyYWRpZW50PjxwYXRoIGZpbGw9InVybCgjcykiIGQ9Ik0wIDkgNDAgMSAxNyAyMyA0MCAyMSAwIDMxIDIzIDlaIi8+PC9zdmc+DQo=" alt=""><b>a</b><b>p</b><b>r</b><b>e</b><b>t</b><b>U</b><b>I</b></h1>
 <h2>Интернет без границ</h2>
-<p>Стратегии Zapret, Telegram и ваш VPN для нейросетей<br class="wide"> в одном приложении для Windows.</p>
+<p>Стратегии Zapret, мост Telegram и ваш VPN<br class="wide"> в одном приложении для Windows.</p>
 <a class="cta" href="https://github.com/1wyler1/zapretui/releases/latest" target="_blank" rel="noopener noreferrer"><svg width="19" height="19" viewBox="0 0 19 19" aria-hidden="true"><path fill="currentColor" d="M0 0h9v9H0zM10 0h9v9h-9zM0 10h9v9H0zM10 10h9v9h-9z"/></svg>Скачать для Windows</a>
 <small>Windows 10 / 11 <i>·</i> x64 <i>·</i> GitHub Releases</small>
 </div>
@@ -258,7 +258,7 @@ h1{font-size:14vw}.lead p{max-width:360px}dialog img{min-width:720px}dialog butt
 <button aria-pressed="true" aria-controls="frameHome textHome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 2l9 8v11h-6v-8H9v8H3Z"/></svg>Главная</button>
 <button aria-pressed="false" aria-controls="frame0 text0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>Стратегии</button>
 <button aria-pressed="false" aria-controls="frameA textA"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4c6 0 5-8 11-8h5M6 12c6 0 5 8 11 8h5M6 12h16M19 1l3 3-3 3m0 2 3 3-3 3m0 2 3 3-3 3"/></svg>Adaptive</button>
-<button aria-pressed="false" aria-controls="frame1 text1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/></svg>AI Services</button>
+<button aria-pressed="false" aria-controls="frame1 text1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/></svg>VPN</button>
 <button aria-pressed="false" aria-controls="frame2 text2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20"/></svg>Домены</button>
 <button aria-pressed="false" aria-controls="frame3 text3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3 2 11l7 3 10-8-8 10 7 5zM9 14l1 6 3-3"/></svg>Telegram Desktop</button>
 </div>
@@ -266,7 +266,7 @@ h1{font-size:14vw}.lead p{max-width:360px}dialog img{min-width:720px}dialog butt
 <article id="textHome" aria-hidden="false"><h2>Что такое ZapretUI?</h2><p>ZapretUI — приложение для Windows, которое помогает открывать заблокированные сайты и пользоваться Telegram. На главной можно подобрать способ подключения для вашей сети и включить его одним нажатием.</p></article>
 <article id="text0" aria-hidden="true"><h2>Выберите стратегию для своей сети</h2><p>ZapretUI проверит, как с каждой стратегией открываются YouTube, превью, Discord, файлы Discord и X. При равном счёте победит стратегия с меньшим временем ответа.</p></article>
 <article id="textA" aria-hidden="true"><h2>Одна стратегия, собранная для вас</h2><p>YouTube лучше работает с одной стратегией, а Discord — с другой? Нажмите «Подобрать и включить». Adaptive проверит вашу сеть и объединит подходящие правила для каждого сервиса.</p></article>
-<article id="text1" aria-hidden="true"><h2>VPN для нейросетей</h2><p>Добавьте ключ или подписку. Выберите, какие сервисы подключить через VPN, например Gemini или ChatGPT с Codex. Остальные сайты сохранят прежние настройки.</p></article>
+<article id="text1" aria-hidden="true"><h2>Два режима VPN</h2><p>Добавьте свой ключ или подписку. Выберите сервисы, группы сайтов и программы или включите VPN для всей системы. Сравнить скорость серверов можно прямо во время работы.</p></article>
 <article id="text2" aria-hidden="true"><h2>Свои правила для сайтов</h2><p>Добавьте домен в список «Обходить», чтобы применить стратегию. Если она мешает работе сайта, перенесите его в «Исключения» и сохраните изменения.</p></article>
 <article id="text3" aria-hidden="true"><h2>Telegram Desktop работает с ZapretUI</h2><p>Встроенный мост подключает Telegram через локальный прокси. Подписка на VPN не нужна. Оставьте ZapretUI запущенным, пока пользуетесь мостом.</p></article>
 </div>
@@ -277,7 +277,7 @@ h1{font-size:14vw}.lead p{max-width:360px}dialog img{min-width:720px}dialog butt
 <span class="frame" data-caption="Главный экран ZapretUI" id="frameHome" aria-hidden="false"><img src="assets/site/images/ui-home-sunset.png" width="980" height="660" alt="Главная страница ZapretUI с кнопками «Подключить» и «Проверка стратегий»" style="--zoom:1.28;transform-origin:98% 52%"></span>
 <span class="frame" data-caption="Стратегии ZapretUI и подбор Adaptive" id="frame0" aria-hidden="true"><img src="assets/site/images/ui-strategies-sunset.png" width="980" height="660" alt="Стратегии ZapretUI и подбор Adaptive" style="--zoom:1.28;transform-origin:98% 15%"></span>
 <span class="frame" data-caption="Пример Adaptive. Для YouTube выбрана V4, для превью V1, для Discord и его файлов V6, для X V5." id="frameA" aria-hidden="true"><img src="assets/site/images/adaptive.svg" width="980" height="660" alt="Пример Adaptive. Для YouTube выбрана V4, для превью V1, для Discord и его файлов V6, для X V5." style="--zoom:1.35;transform-origin:70% 50%"></span>
-<span class="frame" data-caption="AI Services — выбор VPN-сервера и нейросетей" id="frame1" aria-hidden="true"><img src="assets/site/images/ui-ai-sunset.png" width="980" height="660" alt="AI Services — выбор VPN-сервера и нейросетей" style="--zoom:1.28;transform-origin:98% 58%"></span>
+<span class="frame" data-caption="VPN — выбор сервисов, групп сайтов и программ" id="frame1" aria-hidden="true"><img src="assets/releases/1.1.4/vpn.png" width="980" height="660" alt="Выборочный режим VPN с тестовым профилем" style="--zoom:1.28;transform-origin:98% 58%"></span>
 <span class="frame" data-caption="Домены — списки «Обходить» и «Исключения»" id="frame2" aria-hidden="true"><img src="ui-domains-sunset.png" width="980" height="660" alt="Домены — списки «Обходить» и «Исключения»" style="--zoom:1.28;transform-origin:98% 12%"></span>
 <span class="frame" data-caption="Бумажный самолётик Telegram в цветах ZapretUI" id="frame3" aria-hidden="true"><img src="assets/site/images/telegram.svg" width="980" height="660" alt="Бумажный самолётик Telegram в цветах ZapretUI" style="--zoom:1.45;transform-origin:50% 50%"></span>
 <svg class="expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg>
@@ -294,8 +294,8 @@ h1{font-size:14vw}.lead p{max-width:360px}dialog img{min-width:720px}dialog butt
 <li><strong>Подберите стратегию для своей сети</strong>На главной нажмите «Проверка стратегий», чтобы выбрать одну стратегию для всех сервисов. Хотите подобрать правила для каждого сервиса отдельно? Откройте «Стратегии» и в строке Adaptive нажмите «Подобрать и включить». Во время проверки связь может ненадолго прерываться.</li>
 <li><strong>Откройте нужный сайт</strong>Когда на главной появится «Подключено», обновите страницу сайта. В следующий раз достаточно нажать «Подключить».</li></ol></section>
 <section id="faq" class="block"><h2>Частые вопросы</h2><div>
-<details><summary>Нужна ли подписка на VPN?</summary><p>Для стратегий Zapret и моста Telegram подписка не нужна. Для AI Services понадобится свой ключ VLESS, Trojan, Shadowsocks или HTTPS-ссылка на подписку.</p></details>
-<details><summary>Какие нейросети поддерживаются?</summary><p>В AI Services доступны Gemini, ChatGPT с Codex, Claude и Google AI Studio. Отметьте нужные сервисы и нажмите «Подключить». VPN применяется к выбранным доменам. Доступ зависит от сервера и аккаунта.</p></details>
+<details><summary>Нужна ли подписка на VPN?</summary><p>Для стратегий Zapret и моста Telegram подписка не нужна. Для обоих режимов VPN понадобится свой ключ VLESS, Trojan, Shadowsocks или HTTPS-ссылка на подписку.</p></details>
+<details><summary>Какие нейросети поддерживаются?</summary><p>В выборочном режиме VPN доступны Gemini, ChatGPT с Codex, Claude и Google AI Studio. Отметьте нужные сервисы и нажмите «Подключить». Доступ зависит от сервера и аккаунта.</p></details>
 <details><summary>Как подключить Telegram Desktop?</summary><p>Нажмите «Telegram» в боковом меню ZapretUI. Подтвердите настройку прокси в Telegram Desktop. Оставьте ZapretUI запущенным, пока используете мост.</p></details>
 <details><summary>Что делать, если сайт не открывается?</summary><p>Нажмите «Старт» рядом с «Проверка стратегий». Во время теста связь может прерываться. Если проблема останется, проверьте список исключений в «Доменах» и сообщения на вкладке «Журнал».</p></details>
 </div></section></main>

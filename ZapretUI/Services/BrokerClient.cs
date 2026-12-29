@@ -55,7 +55,10 @@ internal static class BrokerClient
                     _connection=Connect(BrokerProtocol.PipeName);
                     if(!TrustedServer(_connection)) throw new UnauthorizedAccessException();
                 }
-                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                // The service owns the adapter startup deadline. Allow it to tear down
+                // its child and report the failure without dropping the shared pipe.
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(
+                    request.Action is Operation.TunnelStart or Operation.AppRouterStart ? 21 : 15));
                 BrokerProtocol.Send(_connection,request,timeout.Token).GetAwaiter().GetResult();
                 return BrokerProtocol.Read<BrokerReply>(_connection,timeout.Token).GetAwaiter().GetResult();
             }
@@ -78,8 +81,7 @@ internal static class BrokerClient
 
     internal static bool ApplyDesktop(string[] domains,int pid)
     {
-        var result=Call(new(Operation.Desktop,OpenAI:AiDesktop.HasOpenAI(domains),
-            Gemini:AiDesktop.HasAntigravity(domains),Xray:pid));
+        var result=Call(new(Operation.Desktop,OpenAI:AiDesktop.HasOpenAI(domains),Xray:pid));
         if(result.Error!=null) throw new AiServices.ConfigError(result.Error);
         return true;
     }

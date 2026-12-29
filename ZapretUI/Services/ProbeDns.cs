@@ -28,20 +28,29 @@ internal static class ProbeDns
         "https://cloudflare-dns.com/dns-query?name={0}&type=A",
         "https://dns.quad9.net:5053/dns-query?name={0}&type=A"
     ];
-    private static readonly ConcurrentDictionary<string, (IPAddress[] Ips, long ExpiresAt)> FallbackCache =
-        new(StringComparer.OrdinalIgnoreCase);
+    // Each lookup keeps its original generation. A late reply after an adapter
+    // or DNS change can only write into the old, disconnected dictionary.
+    internal sealed class Generation
+    {
+        internal readonly ConcurrentDictionary<string, (IPAddress[] Ips, long ExpiresAt)> Fallback =
+            new(StringComparer.OrdinalIgnoreCase);
+    }
 
-    internal static void ClearCache() => FallbackCache.Clear();
+    private static Generation _current = new();
+    internal static Generation Current => Volatile.Read(ref _current);
+    internal static void ClearCache() => Volatile.Write(ref _current, new Generation());
 
     internal static async Task<(IPAddress[] Addresses, bool UsedFallback)> ResolveWithStatusAsync(
         string host, CancellationToken ct,
         Func<string, CancellationToken, Task<IPAddress[]>>? osResolve = null,
-        Func<string, CancellationToken, Task<IPAddress[]>>? fallbackResolve = null)
+        Func<string, CancellationToken, Task<IPAddress[]>>? fallbackResolve = null,
+        Generation? generation = null)
     {
         if (!ValidHost(host)) throw new SocketException((int)SocketError.HostNotFound);
 
+        var cache = (generation ?? Current).Fallback;
         long now = Environment.TickCount64;
-        if (FallbackCache.TryGetValue(host, out var cached) && now < cached.ExpiresAt)
+        if (cache.TryGetValue(host, out var cached) && now < cached.ExpiresAt)
             return (cached.Ips, true);
 
         osResolve ??= static (h, token) => Dns.GetHostAddressesAsync(h, token);
@@ -59,9 +68,10 @@ internal static class ProbeDns
 
         ct.ThrowIfCancellationRequested();
         var fallback = await (fallbackResolve ?? ResolveFallbackAsync)(host, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if (fallback.Length > 0)
         {
-            FallbackCache[host] = (fallback, Environment.TickCount64 + CacheTtlMs);
+            cache[host] = (fallback, Environment.TickCount64 + CacheTtlMs);
             return (fallback, true);
         }
 
@@ -88,7 +98,7 @@ internal static class ProbeDns
 
         var tasks = new List<Task<IPAddress[]>>();
         foreach (var server in CollectUdpServers())
-            tasks.Add(QueryUdpAsync(host, server, token));
+            tasks.Add(QueryUdpAsync(host, server, token, strict: true));
         foreach (var template in DohTemplates)
             tasks.Add(QueryDohAsync(string.Format(template, host), token));
 
@@ -366,5 +376,116 @@ internal static class ProbeDns
             return [.. ips];
         }
         catch { return []; }
+    }
+}
+
+// Scope in-flight requests to one relay session. Only ProbeDns owns a result
+// cache. A caller abandoning its CONNECT must not cancel another caller's DNS.
+internal sealed class VideoDns
+{
+    private const int SystemBudgetMs = 900;
+    private readonly CancellationToken _sessionStop;
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>> _osResolve;
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>>? _fallbackResolve;
+    private readonly int _timeoutMs;
+    private readonly Dictionary<string, Lazy<Task<IPAddress[]>>> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private ProbeDns.Generation? _generation;
+    private long _shared;
+
+    internal VideoDns(CancellationToken sessionStop) : this(sessionStop, null, null) { }
+
+    internal VideoDns(CancellationToken sessionStop,
+        Func<string, CancellationToken, Task<IPAddress[]>>? osResolve,
+        Func<string, CancellationToken, Task<IPAddress[]>>? fallbackResolve,
+        int timeoutMs = 3500)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(timeoutMs);
+        _sessionStop = sessionStop;
+        _osResolve = osResolve ?? ((host, token) => Dns.GetHostAddressesAsync(host, token));
+        _fallbackResolve = fallbackResolve;
+        _timeoutMs = timeoutMs;
+    }
+
+    internal long SharedCount => Interlocked.Read(ref _shared);
+
+    internal async Task<IPAddress[]> ResolveAsync(string host, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        _sessionStop.ThrowIfCancellationRequested();
+        if (!ProbeDns.ValidHost(host)) throw new SocketException((int)SocketError.HostNotFound);
+
+        Lazy<Task<IPAddress[]>> lookup;
+        lock (_pending)
+        {
+            var generation = ProbeDns.Current;
+            if (!ReferenceEquals(generation, _generation))
+            {
+                _pending.Clear();
+                _generation = generation;
+            }
+            if (_pending.TryGetValue(host, out var existing))
+            {
+                lookup = existing;
+                Interlocked.Increment(ref _shared);
+            }
+            else
+            {
+                lookup = new(() => LookupAsync(host, generation));
+                _pending.Add(host, lookup);
+            }
+        }
+        return await WaitAsync(lookup.Value, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IPAddress[]> LookupAsync(string host, ProbeDns.Generation generation)
+    {
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_sessionStop);
+            deadline.CancelAfter(_timeoutMs);
+            var token = deadline.Token;
+            token.ThrowIfCancellationRequested();
+            var query = ProbeDns.ResolveWithStatusAsync(host, token, ResolveSystemAsync, _fallbackResolve, generation);
+            var answer = await WaitAsync(query, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return answer.Addresses;
+        }
+        finally
+        {
+            lock (_pending)
+                if (ReferenceEquals(generation, _generation)) _pending.Remove(host);
+        }
+    }
+
+    // Reserve time for the existing fallback race within the shared lookup deadline.
+    // Treat only the native timer as a DNS timeout. Session cancellation must propagate.
+    private async Task<IPAddress[]> ResolveSystemAsync(string host, CancellationToken ct)
+    {
+        if (_timeoutMs <= SystemBudgetMs)
+            return await _osResolve(host, ct).ConfigureAwait(false);
+
+        using var native = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        native.CancelAfter(SystemBudgetMs);
+        try
+        {
+            return await WaitAsync(_osResolve(host, native.Token), native.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (native.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new SocketException((int)SocketError.TimedOut);
+        }
+    }
+
+    // Bound the wait even if a resolver ignores cancellation. Observe a late
+    // exception when the last caller has already left.
+    private static async Task<T> WaitAsync<T>(Task<T> task, CancellationToken ct)
+    {
+        try { return await task.WaitAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _ = task.ContinueWith(static t => { _ = t.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
     }
 }

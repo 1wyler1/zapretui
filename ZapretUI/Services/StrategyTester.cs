@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -144,7 +145,12 @@ public sealed class StrategyTester
         StrategyItem strategy,
         bool gameFilter,
         bool telegramBypass,
-        CancellationToken ct)
+        CancellationToken ct) =>
+        await TestStrategyAsync(runner, strategy, gameFilter, telegramBypass, ct, null).ConfigureAwait(false);
+
+    internal async Task<StrategyTestResult> TestStrategyAsync(
+        ZapretRunner runner, StrategyItem strategy, bool gameFilter, bool telegramBypass,
+        CancellationToken ct, VideoStallSample.Endpoint? recent)
     {
         ct.ThrowIfCancellationRequested();
         if (!await runner.StartForTestAsync(strategy, gameFilter, telegramBypass, ct).ConfigureAwait(false))
@@ -157,7 +163,7 @@ public sealed class StrategyTester
         }
 
         using var client = CreateProbeClient(TimeSpan.FromSeconds(5));
-        var tasks = Targets.Select(target => ProbeWithBrowserTlsAsync(client, target, strategy.ShortCode == "S1", ct)).ToArray();
+        var tasks = Targets.Select(target => ProbeWithBrowserTlsAsync(client, target, strategy.ShortCode == "S1", ct, recent)).ToArray();
         var results = await Task.WhenAll(tasks);
         string diagnostic = "";
         if (strategy.ShortCode == "D1" && runner.IsRunning)
@@ -242,8 +248,62 @@ public sealed class StrategyTester
         };
     }
 
+    internal static async Task<VideoStallSample.Endpoint?> ValidateVideoAsync(
+        VideoStallSample.Endpoint? sample, CancellationToken ct,
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null)
+    {
+        if (sample == null || !VideoRelay.IsMediaHost(sample.Host) || !ProbeDns.ValidHost(sample.Host) ||
+            !VideoRelay.PublicAddress(sample.Address)) return null;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(1500);
+        try
+        {
+            var ips = await (resolve ?? ProbeDns.ResolveAsync)(sample.Host, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false);
+            return ips.Contains(sample.Address) ? sample : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException) { return null; }
+    }
+
+    // Same observed endpoint for every candidate. The main HTTPS and TLS
+    // checks stay intact. One silent edge is weak evidence, never a site outage.
+    private static async Task<bool> RecentVideoRepliesAsync(VideoStallSample.Endpoint? sample, CancellationToken ct)
+    {
+        if (sample == null) return true;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(1250);
+        for (int i = 0; i < 2; i++)
+        {
+            using var pass = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+            pass.CancelAfter(600);
+            try
+            {
+                var result = await BrowserTlsProbe.ProbeEndpointAsync("YT", sample.Host, [sample.Address], 443, pass.Token)
+                    .ConfigureAwait(false);
+                if (result.Success) return true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException) { }
+        }
+        ct.ThrowIfCancellationRequested();
+        return false;
+    }
+
+    internal static ProbeResult WithVideoResult(ProbeResult result, bool replied)
+    {
+        if (replied || !result.Success) return result;
+        string warning = UiText.English ? "Recent video server did not confirm TLS" :
+            "Недавний видеосервер не подтвердил TLS";
+        return result with
+        {
+            Unstable = true, ThreeSucceeded = false, TwoOfThree = false,
+            HttpRatioBeforeTlsWarning = result.HttpRatio,
+            Error = string.IsNullOrEmpty(result.Error) ? warning : $"{result.Error} · {warning}"
+        };
+    }
+
     private static async Task<ProbeResult> ProbeWithBrowserTlsAsync(
-        HttpClient client, ProbeTarget target, bool confirm, CancellationToken ct)
+        HttpClient client, ProbeTarget target, bool confirm, CancellationToken ct, VideoStallSample.Endpoint? recent)
     {
         string host = new Uri(target.Url).Host;
         var httpTask = confirm ? ConfirmStableAsync(client, target, ct) : ProbeTwiceAsync(client, target, ct);
@@ -251,11 +311,12 @@ public sealed class StrategyTester
         if (target.ShortName == "YT")
         {
             var videoTlsTask = BrowserTlsProbe.ProbeTwiceAsync(target.ShortName, VideoCdnHost, ct);
-            await Task.WhenAll(httpTask, hostTlsTask, videoTlsTask).ConfigureAwait(false);
-            return CombineWithTls(
+            var recentTask = RecentVideoRepliesAsync(recent, ct);
+            await Task.WhenAll(httpTask, hostTlsTask, videoTlsTask, recentTask).ConfigureAwait(false);
+            return WithVideoResult(CombineWithTls(
                 await httpTask.ConfigureAwait(false),
                 ("TLS 1.3 (2-seg)", await hostTlsTask.ConfigureAwait(false)),
-                ("googlevideo.com TLS", await videoTlsTask.ConfigureAwait(false)));
+                ("googlevideo.com TLS", await videoTlsTask.ConfigureAwait(false))), await recentTask.ConfigureAwait(false));
         }
         await Task.WhenAll(httpTask, hostTlsTask).ConfigureAwait(false);
         return CombineWithTls(

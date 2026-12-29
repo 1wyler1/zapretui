@@ -40,11 +40,12 @@ try {
     foreach ($file in 'LICENSE','THIRD_PARTY_NOTICES.md','THIRD_PARTY_LICENSES.txt') {
         if ((Get-FileHash $file).Hash -ne (Get-FileHash "$app/$file").Hash) { throw "Missing or modified $file" }
     }
-    foreach ($file in 'ZapretUI.exe','ZapretUI.Launcher.exe','ZapretUI.Service.exe',"core/v$version/bin/winws2.exe","core/v$version/ai/xray.exe","core/v$version/bin/WinDivert64.sys") {
+    foreach ($file in 'ZapretUI.exe','ZapretUI.Launcher.exe','ZapretUI.Service.exe',"core/v$version/bin/winws2.exe","core/v$version/ai/xray.exe","core/v$version/ai/wintun.dll","core/v$version/ai/LICENSE-Wintun.txt","core/v$version/bin/WinDivert64.sys") {
         if (!(Test-Path "$app/$file" -PathType Leaf)) { throw "Missing $file" }
     }
     if (Get-ChildItem $app -File -Recurse -Include '*-user.txt','*.backup','*.pdb') { throw 'Unexpected local files' }
     Write-Host "Application: $app"
+    if (!(Test-Path "$app/core/v$version/bin/ZapretUI.AppRouter.exe" -PathType Leaf)) { throw 'Missing VPN app router' }
     if ($AppOnly) { return }
     if (!(Test-Path -LiteralPath $Iscc -PathType Leaf)) { throw 'Install Inno Setup 7 or pass -Iscc' }
     $label = $version

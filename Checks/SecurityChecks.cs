@@ -175,6 +175,18 @@ internal static class SecurityChecks
                     reject(()=> {using var result = RuntimeIntegrity.Verify(core);},"changed Lua refused");
                 }
                 finally { File.WriteAllBytes(sample,original); }
+                string router = Path.Combine(core,"bin",VpnTunnel.AppBinary);
+                string held = router + ".fixture";
+                File.Move(router,held);
+                try
+                {
+                    using (RuntimeIntegrity.Verify(core)) check(true,"strategy without optional VPN helper");
+                    reject(()=> {using var result = RuntimeIntegrity.Verify(core,true);},"missing app router refused");
+                    using (var output = new FileStream(router,FileMode.CreateNew,FileAccess.Write))
+                        output.WriteByte(0);
+                    reject(()=> {using var result = RuntimeIntegrity.Verify(core,true);},"changed app router refused");
+                }
+                finally { File.Move(held,router,true); }
             }
             using var tunnel=new AiTunnel();
             using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(12));

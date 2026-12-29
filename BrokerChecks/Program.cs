@@ -273,6 +273,38 @@ internal class BrokerChecks
             }
             Check((await Call(new(Operation.Status))) is {Pid:0,Error:null,Dns:null},"service status");
             Check((await Call(new(Operation.DnsStatus))).Dns==DnsState.Idle,"DNS status through pipe");
+            var tunnel=new TunnelRequest(true,[],12345,Guid.NewGuid());
+            var selective=tunnel with {Full=false,Apps=[@"D:\Мой каталог\плеер,1.exe",@"C:\Test;2\test.exe"]};
+            using (var wire = new BinaryReader(new MemoryStream(TunnelHost.ApplicationFrame(selective,4242))))
+            {
+                Check(wire.ReadUInt32()==0x3155495A && wire.ReadInt32()==4242 &&
+                    wire.ReadInt32()==selective.Port && System.Text.Encoding.ASCII.GetString(wire.ReadBytes(32))==selective.LocalId.ToString("N"),
+                    "app router handshake");
+                Check(wire.ReadInt32()==2,"router app count");
+                foreach (var path in selective.Apps)
+                    Check(System.Text.Encoding.Unicode.GetString(wire.ReadBytes(2*wire.ReadInt32()))==path,"exact app path");
+                Check(wire.BaseStream.Position==wire.BaseStream.Length,"no trailing commands");
+            }
+            try {TunnelHost.ApplicationFrame(tunnel,4242); Check(false,"full frame accepted");}
+            catch(InvalidDataException){Check(true,"full cannot request EXE routing");}
+            Check((await Call(new(Operation.TunnelStatus))).Error==VpnTunnel.Stopped,"inactive adapter, not a temporary route miss");
+            foreach(var bad in new BrokerRequest[]{
+                new(Operation.TunnelStart), new(Operation.TunnelStart,Tunnel:tunnel),
+                new(Operation.AppRouterStart,Xray:pid,Tunnel:tunnel),
+                new(Operation.TunnelStart,Xray:pid,Tunnel:selective),
+                new(Operation.AppRouterStart,Xray:pid,Tunnel:selective with {Apps=[]}),
+                new(Operation.AppRouterStart,Xray:pid,Code:"V3",Tunnel:selective),
+                new(Operation.Status,Tunnel:tunnel),new(Operation.TunnelStop,Tunnel:tunnel),
+                new(Operation.TunnelStart,Xray:pid,Tunnel:tunnel with {LocalId=Guid.Empty}),
+                new(Operation.TunnelStart,Xray:pid,Tunnel:tunnel with {Full=false}),
+                new(Operation.TunnelStart,Xray:pid,Tunnel:tunnel with {Apps=[@"D:\app.exe"]}),
+                new(Operation.TunnelStart,Xray:pid,Code:"V3",Tunnel:tunnel),
+                new(Operation.TunnelStart,Xray:pid,Lists:files,Tunnel:tunnel)})
+                Check((await Call(bad)).Error!=null && saved==null && currentDns==oldDns,"invalid adapter command");
+            Check((await Call(new(Operation.TunnelStop))).Error==null,"stop idle adapter");
+            Check((await Call(new(Operation.TunnelStop))).Error==null &&
+                (await Call(new(Operation.TunnelStatus))).Error == VpnTunnel.Stopped &&
+                (await Call(new(Operation.Status))).Error == null, "repeat stop keeps the shared service connection usable");
             if(DnsAdapter.Supported)
             {
                 Check((await Call(new(Operation.DnsEnable,"1.2.3.4"))).Error!=null && saved==null,

@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web;
@@ -188,6 +189,40 @@ public sealed class AiServerView : INotifyPropertyChanged
     }
 
     internal int? LatencyMs { get; private set; }
+    internal double? SpeedMbps { get; private set; }
+    public string Speed { get; private set; } = "";
+    public string SpeedHint { get; private set; } = "";
+    public string ActiveText { get; private set; } = "";
+
+    internal void SetActive(bool active)
+    {
+        string value = active ? (UiText.English ? "Connected  ·  " : "Подключён  ·  ") : "";
+        if (ActiveText == value) return;
+        ActiveText = value;
+        PropertyChanged?.Invoke(this, new(nameof(ActiveText)));
+    }
+
+    internal void SetSpeed(SpeedSample? sample, bool pending = false)
+    {
+        static string L(string ru, string en) => UiText.English ? en : ru;
+        SpeedMbps = sample?.Mbps;
+        Speed = pending ? L("Тест…", "Testing…") :
+            SpeedMbps is double speed ? (speed < .1 ? L("<0,1", "<0.1") : speed.ToString("0.#", UiText.English ? CultureInfo.InvariantCulture : CultureInfo.CurrentCulture)) + L(" Мбит/с", " Mbps") :
+            sample == null ? "" : L("н/д", "N/A");
+        SpeedHint = sample?.Failure switch
+        {
+            SpeedFailure.RateLimited => L("Cloudflare ограничил частоту запросов. Повторите позже.", "Rate limited by Cloudflare. Try again later."),
+            SpeedFailure.Timeout => L("Истекло время проверки.", "Test timed out."),
+            SpeedFailure.BadResponse => L("Ответ не соответствует контрольной загрузке.", "Invalid test response."),
+            SpeedFailure.Interrupted => L("Загрузка прервалась.", "Download interrupted."),
+            SpeedFailure.Endpoint => L("У сервера нет публичного адреса. Проверьте DNS и другие VPN.",
+                "No public address found for this server. Check your DNS and other active VPNs."),
+            SpeedFailure.NoResponse => L("Нет ответа через сервер VPN.", "No response through the VPN server."),
+            _ => L("Оценка скорости загрузки через VPN до Cloudflare.", "Estimated download speed to Cloudflare over VPN.")
+        };
+        PropertyChanged?.Invoke(this, new(nameof(Speed)));
+        PropertyChanged?.Invoke(this, new(nameof(SpeedHint)));
+    }
 
     internal bool Matches(string[] terms) => terms.All(term =>
         Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
@@ -196,22 +231,52 @@ public sealed class AiServerView : INotifyPropertyChanged
         Country.Equals(term, StringComparison.OrdinalIgnoreCase) ||
         (Countries.Value.TryGetValue(term, out var code) && Country == code));
 
-    internal void SetLatency(int? ms, bool pending=false)
+    internal void SetLatency(int? ms, bool pending=false, bool cancelled=false)
     {
         LatencyMs = pending ? null : ms;
-        Latency=pending ? "…" : ms.HasValue ? UiText.Format($"{ms} мс") : UiText.Get("н/д");
+        Latency=cancelled ? "—" : pending ? "…" : ms.HasValue ? UiText.Format($"{ms} мс") : UiText.Get("н/д");
         var color=pending ? "#8494A5" : ms switch
         {
             null => "#A8B0BB", <150 => "#3DD6A1", <300 => "#F5BE54", _ => "#F47682"
         };
         Signal=new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        LastTest=pending ? 0 : Environment.TickCount64;
+        LastTest=pending || cancelled ? 0 : Environment.TickCount64;
         PropertyChanged?.Invoke(this,new(nameof(Latency)));
         PropertyChanged?.Invoke(this,new(nameof(Signal)));
     }
 
+    // Resolve the IPv6 index for the same adapter once per batch. A disabled IPv6
+    // stack must not turn a pinned probe back into an unbound connection.
+    internal static int? IPv6Index(int? ipv4Index)
+    {
+        if (ipv4Index is not > 0) return null;
+        try
+        {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (!adapter.Supports(NetworkInterfaceComponent.IPv4) || !adapter.Supports(NetworkInterfaceComponent.IPv6)) continue;
+                var properties = adapter.GetIPProperties();
+                if (properties.GetIPv4Properties().Index == ipv4Index) return properties.GetIPv6Properties().Index;
+            }
+        }
+        catch (NetworkInformationException) { }
+        return null;
+    }
+
+    // Winsock IP_UNICAST_IF and IPV6_UNICAST_IF share option 31 (ws2ipdef.h).
+    // Only the IPv4 value is in network byte order. This option is socket-local.
+    internal static void PinToAdapter(Socket socket, int index)
+    {
+        if (index <= 0) throw new ArgumentOutOfRangeException(nameof(index));
+        const SocketOptionName unicastInterface = (SocketOptionName)31;
+        bool v4 = socket.AddressFamily == AddressFamily.InterNetwork;
+        socket.SetSocketOption(v4 ? SocketOptionLevel.IP : SocketOptionLevel.IPv6,
+            unicastInterface, v4 ? IPAddress.HostToNetworkOrder(index) : index);
+    }
+
     // A downloaded list must not trigger automatic TCP probes against local services.
-    internal static async Task<int?> MeasureAsync((string Host,int Port) endpoint,CancellationToken ct,bool publicOnly=false)
+    internal static async Task<int?> MeasureAsync((string Host,int Port) endpoint,CancellationToken ct,bool publicOnly=false,
+        int? physicalIndex = null, int? physicalV6Index = null)
     {
         if(string.IsNullOrEmpty(endpoint.Host)||endpoint.Port is <1 or >65535 || ct.IsCancellationRequested)return null;
         using var timer=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -221,6 +286,27 @@ public sealed class AiServerView : INotifyPropertyChanged
             var ips=await Dns.GetHostAddressesAsync(endpoint.Host,timer.Token);
             if (publicOnly) ips = ips.Where(NetworkPolicy.Public).ToArray();
             if (ips.Length == 0) return null;
+            if (physicalIndex.HasValue)
+            {
+                // Use a separate socket per address family. Never retry through the
+                // default (TUN) route if a physical interface disappears mid-probe.
+                foreach (var ip in ips.OrderBy(ip => ip.AddressFamily != AddressFamily.InterNetwork))
+                {
+                    timer.Token.ThrowIfCancellationRequested();
+                    int? index = ip.AddressFamily == AddressFamily.InterNetwork ? physicalIndex : physicalV6Index;
+                    if (index is not > 0) continue;
+                    try
+                    {
+                        using var socket = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                        PinToAdapter(socket,index.Value);
+                        var watch = Stopwatch.StartNew();
+                        await socket.ConnectAsync(ip,endpoint.Port,timer.Token);
+                        return Math.Max(1,(int)watch.ElapsedMilliseconds);
+                    }
+                    catch (SocketException) { }
+                }
+                return null;
+            }
             using var client=new TcpClient();
             var clock=Stopwatch.StartNew();
             await client.ConnectAsync(ips,endpoint.Port,timer.Token);

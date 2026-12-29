@@ -33,7 +33,10 @@ public sealed class AppSettings
     }
 
     public bool AiAutoConnect { get; set; }
+    public bool VpnFullTunnel { get; set; }
+    public string[]? VpnApplications { get; set; }
     public string[]? VpnCustomDomains { get; set; }
+    public VpnSiteGroup[]? VpnSiteGroups { get; set; }
     public string[]? AiSelectedSites { get; set; }
     private int _feedRefreshHours;
     public int FeedRefreshHours
@@ -55,7 +58,9 @@ public sealed class AppSettings
             if (File.Exists(SettingsPath))
             {
                 string json = System.Text.Encoding.UTF8.GetString(SafeFiles.Read(SettingsPath,1024*1024)).TrimStart('\uFEFF');
-                return JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                var settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                VpnGroups.Migrate(settings);
+                return settings;
             }
         }
         catch { }

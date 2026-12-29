@@ -89,33 +89,29 @@ internal static partial class HealthCheck
                 : L("Среди найденных файлов нет пустых.","No empty files among those found."),empty.Length>0 ? Warn : Info);
         });
         yield return Check(L("Домены","Domains"),()=>DomainLists(include,exclude,activeVpn,Path.Combine(core,"lists","list-exclude.txt")));
-        yield return Check("AG_LS_PROXY",()=>{
-            bool configured=AiDesktop.HasAntigravityProxy(AiServices.DomainsFor([AiServices.Sites[0]]));
-            return new("AG_LS_PROXY",configured
-                ? L("Задан отдельный прокси. Проверьте AI Unlocker и перезапустите Antigravity.","Separate proxy configured. Check AI Unlocker and restart Antigravity.")
-                : L("Отдельный прокси в Windows не задан.","No separate proxy configured in Windows."),
-                configured && AiDesktop.HasAntigravity(domains) ? Warn : Info);
-        });
-        yield return Check("AI Services",()=>{
-            if(!ai) return new("AI Services",L("Туннель отключён.","Tunnel off."),Info);
+        yield return Check("VPN",()=>{
+            if(!ai) return new("VPN",L("Туннель отключён.","Tunnel off."),Info);
             var listeners=IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
             bool ready=listeners.Any(x=>x.Port==port && IPAddress.IsLoopback(x.Address));
             var targets=AiDesktop.For(domains).ToArray();
+            if(targets.Length==0)
+                return new("VPN",ready ? L("Локальный сервер Xray отвечает на порту.","Local Xray port is listening.")
+                    : L("Порт Xray недоступен. Переподключите VPN.","Xray port unavailable. Reconnect VPN."), ready ? Ok : Warn);
             int bound=targets.Count(t=>listeners.Any(x=>x.Port==443 && x.Address.Equals(IPAddress.Parse(t.Address))));
             var hosts=File.ReadLines(Path.Combine(Environment.SystemDirectory,"drivers","etc","hosts"))
                 .Select(l=>l.Split('#',2)[0].Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries)).Where(a=>a.Length>1).ToList();
             int mapped=targets.Count(t=>hosts.Where(a=>a.Skip(1).Contains(t.Name,StringComparer.OrdinalIgnoreCase))
                 .Select(a=>a[0]).Distinct().SequenceEqual([t.Address]));
             bool good=ready && bound==targets.Length && mapped==targets.Length;
-            return new("AI Services",$"Xray · {(ready?"OK":"FAIL")} · TCP 443 · {bound}/{targets.Length} · hosts · {mapped}/{targets.Length}"+
-                (good?"":L(". Переподключите AI Services.",". Reconnect AI Services.")),good?Ok:Warn);
+            return new("VPN",$"Xray · {(ready?"OK":"FAIL")} · TCP 443 · {bound}/{targets.Length} · hosts · {mapped}/{targets.Length}"+
+                (good?"":L(". Переподключите VPN.",". Reconnect VPN.")),good?Ok:Warn);
         });
     }
 
     internal static async Task<HealthItem[]> Network(string[] activeDomains,CancellationToken ct)
     {
         string[] sites=["github.com","api.github.com","www.youtube.com","i.ytimg.com","discord.com","cdn.discordapp.com","x.com"];
-        var desktop=AiDesktop.For(activeDomains).Where(t=>t.Name is "chatgpt.com" or "api.openai.com" or "aicode.googleapis.com" or "daily-cloudcode-pa.googleapis.com" or "cloudcode-pa.googleapis.com");
+        var desktop=AiDesktop.For(activeDomains).Where(t=>t.Name is "chatgpt.com" or "api.openai.com");
         return await Task.WhenAll(sites.Select(h=>Probe(h,null,ct)).Concat(desktop.Select(t=>Probe(t.Name,t.Address,ct))));
     }
 
@@ -189,7 +185,7 @@ internal static partial class HealthCheck
                 return new(host,detail+L("DNS вернул непубличный адрес. Прямая проверка пропущена. Проверьте VPN и DNS.",
                     "DNS returned a non-public address. Direct test skipped. Check VPN and DNS."),Warn);
             if(expected!=null && addresses.Any(a=>!a.Equals(IPAddress.Parse(expected))))
-                return new(host,detail+L("Маршрут AI Services изменён. Переподключите сервис.","AI Services route changed. Reconnect it."),Warn);
+                return new(host,detail+L("Маршрут VPN изменён. Переподключите сервис.","VPN route changed. Reconnect it."),Warn);
             if(expected==null && addresses.All(a=>IPAddress.IsLoopback(a) || a.Equals(IPAddress.Any) || a.Equals(IPAddress.IPv6Any)))
                 return new(host,detail+L("Только локальные адреса. Проверьте DNS и hosts.","Local addresses only. Check DNS and hosts."),Warn);
             stage="TCP";

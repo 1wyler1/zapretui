@@ -148,6 +148,7 @@ internal sealed class NetworkService : ServiceBase
     private static async Task Serve(Stream pipe,string lists,int session,CancellationToken ct,DnsLease lease)
     {
         using var engine=new ServiceEngine(AppContext.BaseDirectory,lists);
+        using var tunnel=new TunnelHost();
         var logs=new Queue<string>();
         engine.LogReceived+=line=>{
             lock(logs)
@@ -164,6 +165,7 @@ internal sealed class NetworkService : ServiceBase
             string? dnsId=null;
             try
             {
+                if ((q.Action is Operation.TunnelStart or Operation.AppRouterStart) != (q.Tunnel != null)) throw new InvalidDataException();
                 bool dnsOperation = q.Action is Operation.DnsStatus or Operation.DnsEnable or Operation.DnsRestore;
                 if (q.DnsId != null && (!dnsOperation || DnsCatalog.Find(q.DnsId) == null))
                     throw new InvalidDataException();
@@ -173,6 +175,31 @@ internal sealed class NetworkService : ServiceBase
                 switch(q.Action)
                 {
                     case Operation.Status: break;
+                    case Operation.TunnelStart:
+                    case Operation.AppRouterStart:
+                    {
+                        if(q.Xray<=0 || q.Game || q.Telegram || q.Gemini || q.OpenAI ||
+                            q.Plan!=null || q.Lists!=null || q.Code!=null)
+                            throw new InvalidDataException();
+                        VpnTunnel.Validate(q.Tunnel);
+                        if (q.Tunnel!.Full != (q.Action == Operation.TunnelStart)) throw new InvalidDataException();
+                        if(tunnel.Running) throw new TunnelHost.Failure(VpnTunnel.Busy);
+                        using var process=Process.GetProcessById(q.Xray);
+                        if(process.SessionId!=session || process.HasExited) throw new UnauthorizedAccessException();
+                        string core=RunnerPaths.RuntimePath(AppContext.BaseDirectory);
+                        SafeFiles.RequireProtected(Path.Combine(core,q.Tunnel.Full ? "ai" : "bin"));
+                        var verified=Path.Combine(RunnerPaths.RuntimePath(ClientPackage.Folder(AppContext.BaseDirectory)),"ai","xray.exe");
+                        tunnel.Dispose();
+                        await tunnel.StartAsync(q.Tunnel!,process,verified,core,ct);
+                        break;
+                    }
+                    case Operation.TunnelStop:
+                        await tunnel.StopAsync(ct);
+                        break;
+                    case Operation.TunnelStatus:
+                        if(!tunnel.Running) error=VpnTunnel.Stopped;
+                        else if(!tunnel.RoutesReady) error=VpnTunnel.Routes;
+                        break;
                     case Operation.DnsStatus:
                     case Operation.DnsEnable:
                     case Operation.DnsRestore:
@@ -209,9 +236,12 @@ internal sealed class NetworkService : ServiceBase
                     default: throw new InvalidDataException();
                 }
             }
+            catch(TunnelHost.Failure failure) { error=failure.Code; }
             catch(Exception ex) when(ex is not OperationCanceledException)
             {
-                error=ex is AiServices.ConfigError ? ex.Message : "Operation refused by ZapretUI.Network";
+                error=q.Action == Operation.AppRouterStart ? VpnTunnel.AppLaunch :
+                    q.Action == Operation.TunnelStart ? VpnTunnel.Launch :
+                    ex is AiServices.ConfigError ? ex.Message : "Operation refused by ZapretUI.Network";
             }
             string[] output;
             lock(logs) {output=logs.ToArray(); logs.Clear();}
@@ -221,18 +251,12 @@ internal sealed class NetworkService : ServiceBase
 
     private static void ApplyDesktop(BrokerRequest request,int session)
     {
-        if(!request.OpenAI && !request.Gemini) throw new InvalidDataException();
+        // Keep the legacy Gemini field readable on the wire, but never install its old routes.
+        if(!request.OpenAI || request.Gemini) throw new InvalidDataException();
         var exe=Path.Combine(RunnerPaths.RuntimePath(ClientPackage.Folder(AppContext.BaseDirectory)),"ai","xray.exe");
         using var xray=Process.GetProcessById(request.Xray);
         if(xray.SessionId!=session || !IsImage(request.Xray,exe)) throw new UnauthorizedAccessException();
-        var domains=new List<string>();
-        if(request.OpenAI) domains.Add("chatgpt.com");
-        if(request.Gemini)
-        {
-            domains.Add("gemini.google.com");
-            domains.AddRange(AiDesktop.Antigravity.Select(x=>x.Name));
-        }
-        var names=domains.ToArray();
+        string[] names=["chatgpt.com"];
         if(!ListenerOwner.Owns(request.Xray,AiDesktop.For(names).Select(t=>new IPEndPoint(IPAddress.Parse(t.Address),443))) ||
            xray.HasExited) throw new UnauthorizedAccessException();
         AiDesktop.Apply(names);

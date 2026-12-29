@@ -38,7 +38,7 @@ public partial class MainWindow
                     UiText.Get("Когда на главной появится «Подключено», обновите страницу сайта."),
                     UiText.Get("В следующий раз достаточно нажать «Подключить»."))
             ]),
-            new("AI Services", "AiIcon", UiText.Get("Нейросети и подписки VPN"), RightTab.Ai,
+            new("VPN", "AiIcon", UiText.Get("Серверы и режимы VPN"), RightTab.Ai,
             [
                 new(_rows.Length == 0 ? ServerRow : AiServerTools, UiText.Get("Добавьте свой VPN"),
                     UiText.Get("Нажмите «Добавить первый сервер». Если сервер уже есть, нажмите «Добавить». Вам понадобится ключ или ссылка на подписку от вашего VPN-сервиса."),
@@ -48,12 +48,12 @@ public partial class MainWindow
                     UiText.Get("Не отправляйте ключ или ссылку другим людям."), AiImport),
                 new(ServerRow, UiText.Get("Выберите сервер"),
                     UiText.Get("Откройте список серверов. Найдите страну через поиск или нажмите «По задержке». Выберите сервер и нажмите «Готово».")),
-                new(SitesGrid, UiText.Get("Выберите сервисы и сайты"),
-                    UiText.Get("Добавьте домены через «Сайты через VPN» или выберите нейросети. Нажмите «Подключить»."),
-                    UiText.Get("Через VPN пойдут только выбранные сервисы.")),
+                new(VpnFullMode ? FullModeInfo : SelectiveModeInfo, UiText.Get("Выберите режим VPN"),
+                    UiText.Get("В режиме «Выборочно» отметьте сервисы, добавьте группы сайтов или приложения. Полный VPN направляет интернет-трафик всех программ через сервер."),
+                    UiText.Get("Нажмите «Подключить». Списки сохраняются при смене режима.")),
                 new(_rows.Length == 0 ? ServerRow : AiActions, UiText.Get("Проверьте связь"),
                     UiText.Get("После добавления сервера подключите VPN и нажмите «Проверить». Если используете Firefox, включите в нём системные настройки прокси."),
-                    UiText.Get("Чтобы сменить сервер, сначала отключите VPN.")),
+                    UiText.Get("Можно проверить скорость и сменить сервер, пока VPN подключён.")),
                 new(AiServerTools, UiText.Get("Откройте подписки"),
                     UiText.Get("Чтобы управлять подписками, отключите VPN и нажмите «Подписки». Кнопка появится после импорта подписки.")),
                 new(haveFeeds ? FeedPicker : AiServerTools, UiText.Get("Выберите подписку"),
@@ -138,7 +138,7 @@ public partial class MainWindow
         PageOffset.BeginAnimation(TranslateTransform.YProperty, null);
         WorkArea.BeginAnimation(OpacityProperty, null);
         _savedFocus = Keyboard.FocusedElement;
-        _savedAiPage = VpnSitesPage.Visibility == Visibility.Visible ? VpnSitesPage : AiImport.Visibility == Visibility.Visible ? AiImport :
+        _savedAiPage = VpnAppsPage.Visibility == Visibility.Visible ? VpnAppsPage : VpnSitesPage.Visibility == Visibility.Visible ? VpnSitesPage : AiImport.Visibility == Visibility.Visible ? AiImport :
             AiList.Visibility == Visibility.Visible ? AiList : AiHome;
         EnsureServersLoaded();
         _chapters = BuildChapters();
@@ -204,6 +204,7 @@ public partial class MainWindow
     // reload the user's edits, acknowledge the first-run notice or clear the password box.
     private void PreviewAiPage(FrameworkElement? page)
     {
+        VpnAppsPage.Visibility = page == VpnAppsPage ? Visibility.Visible : Visibility.Collapsed;
         VpnSitesPage.Visibility = page == VpnSitesPage ? Visibility.Visible : Visibility.Collapsed;
         AiHome.Visibility = page == AiHome ? Visibility.Visible : Visibility.Collapsed;
         AiImport.Visibility = page == AiImport ? Visibility.Visible : Visibility.Collapsed;

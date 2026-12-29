@@ -18,6 +18,12 @@ internal static class VpnSites
         custom.Contains("twitch.tv",StringComparer.OrdinalIgnoreCase) ||
         custom.Contains("www.twitch.tv",StringComparer.OrdinalIgnoreCase);
 
+    // PAC checks explicit site groups before VideoRelay. youtube.com alone
+    // does not cover the separate media origin.
+    internal static bool OverridesVideoRelay(IEnumerable<string> domains) =>
+        domains.Any(host => host.Equals("googlevideo.com",StringComparison.OrdinalIgnoreCase) ||
+            VideoRelay.IsMediaHost(host));
+
     internal static string[] Routes(string[] services,string[] custom) =>
         services.Concat(custom).Concat(IncludesTwitch(custom) ? TwitchPlayback : [])
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -59,11 +65,5 @@ internal static class VpnSites
         return true;
     }
 
-    internal static string[] Selected(AppSettings settings)
-    {
-        var hosts=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var s in (settings.VpnCustomDomains ?? []).Take(Limit))
-            if(s!=null && Host(s) is { } h) hosts.Add(h);
-        return hosts.ToArray();
-    }
+    internal static string[] Selected(AppSettings settings) => VpnGroups.Active(VpnGroups.Read(settings));
 }

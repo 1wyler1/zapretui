@@ -30,6 +30,62 @@ public partial class MainWindow
     private void HealthTransfer_Click(object sender, RoutedEventArgs e) => RefreshHealth(true, true);
     private void HealthNetwork_Click(object sender, RoutedEventArgs e) => RefreshHealth(true);
 
+    // Take one snapshot on the UI thread, before the background checks start.
+    private List<HealthItem> VideoDiagnostics(bool running, bool full, int appCount, string[] vpn)
+    {
+        var relay = _video;
+        bool requested = _settings.YouTubeRelayEnabled;
+        bool excluded = _videoExclusions.Contains("googlevideo.com");
+        bool expected = _settings.UseVideoRelay(running, _isBenchmarking, _exiting) && !excluded;
+        string state = relay != null ? VpnText("Локальный прокси запущен", "Local proxy running")
+            : !requested ? VpnText("Прокси остановлен", "Proxy stopped")
+            : _isBenchmarking ? VpnText("Приостановлен на время проверки стратегий", "Paused during the strategy test")
+            : !running ? VpnText("Ожидает запуска стратегии", "Waiting for a strategy to start")
+            : excluded ? VpnText("Видеосерверы исключены в «Доменах»", "Video servers excluded in Domains")
+            : VpnText("Прокси не запустился. Проверьте журнал", "Proxy did not start. Check the log");
+        var rows = new List<HealthItem>
+        {
+            new("YouTube · " + VpnText("прокси", "proxy"),
+                (requested ? VpnText("Настройка включена", "Setting enabled") : VpnText("Настройка выключена", "Setting disabled"))
+                + " · " + state, expected == (relay != null) ? HealthLevel.Info : HealthLevel.Warning)
+        };
+        if (relay == null) return rows;
+        if (relay.PagesPaused)
+            rows.Add(new("YouTube · DNS", VpnText(
+                "Пока VPN подключён для отдельных приложений, адрес страницы определяет браузер. Прокси видеосерверов продолжает работать.",
+                "While per-app VPN is connected, the browser resolves the page address. The video server proxy remains active."), HealthLevel.Info));
+        var stats = relay.Snapshot();
+        if (stats.PageConnections > 0 || stats.PageDnsFailures > 0 || stats.PageTcpFailures > 0)
+            rows.Add(new("YouTube · " + VpnText("страница", "page"), VpnText(
+                $"Установлено TCP-соединений через прокси · {stats.PageConnections}. Ошибок DNS · {stats.PageDnsFailures}, TCP · {stats.PageTcpFailures}.",
+                $"TCP connections through the proxy · {stats.PageConnections}. DNS failures · {stats.PageDnsFailures}, TCP failures · {stats.PageTcpFailures}."), HealthLevel.Info));
+        rows.Add(new("YouTube · " + VpnText("за сеанс", "this session"), VpnText(
+            $"Подключений к прокси · {stats.Connections}. Крупных ответов · {stats.LargeReplies}. Объединено запросов DNS · {stats.SharedDns}.",
+            $"Proxy connections · {stats.Connections}. Large replies · {stats.LargeReplies}. Coalesced DNS lookups · {stats.SharedDns}."), HealthLevel.Info));
+        rows.Add(new("YouTube · " + VpnText("задержки", "delays"), VpnText(
+            $"Ошибок DNS · {stats.DnsFailures}, TCP · {stats.TcpFailures}. Без ответа · {stats.NoReply}. Пауз после первых данных · {stats.PartialPauses}.",
+            $"DNS failures · {stats.DnsFailures}, TCP failures · {stats.TcpFailures}. No reply · {stats.NoReply}. Pauses after initial data · {stats.PartialPauses}."), HealthLevel.Info));
+        rows.Add(new("YouTube · " + VpnText("повторы", "retries"), VpnText(
+            $"Отклонено или закрыто соединений с временно пропущенными узлами · {stats.Repeats}. Крупных ответов от другого узла после задержки · {stats.Recovered}. Начало воспроизведения не проверялось.",
+            $"Connections refused or closed during cooldown · {stats.Repeats}. Large replies from another server after a delay · {stats.Recovered}. Playback was not tested."), HealthLevel.Info));
+        rows.Add(new("YouTube · TLS", VpnText(
+            $"Тайм-ауты начального обмена TLS · {stats.HandshakeTimeouts}. После задержки на двух узлах разрешено повторных подключений · {stats.RetryAdmissions}. Из них с крупным ответом · {stats.RetryResponses}.",
+            $"Timeouts during the initial TLS exchange · {stats.HandshakeTimeouts}. Retries allowed after two servers stalled · {stats.RetryAdmissions}. Of these, connections with a large response · {stats.RetryResponses}."), HealthLevel.Info));
+        if (relay.RecentStall() != null)
+            rows.Add(new("YouTube · Adaptive", VpnText(
+                "Видеосерверы несколько раз не ответили вовремя. Запустите подбор Adaptive сейчас, чтобы проверить недавнее подключение на разных стратегиях.",
+                "Repeated video server timeouts. Run Adaptive now to compare strategies on a recent video connection."), HealthLevel.Warning));
+        if (!full && VpnSites.OverridesVideoRelay(vpn))
+            rows.Add(new("YouTube · VPN", VpnText(
+                "Для выбранных видеосерверов правило группы VPN имеет приоритет над локальным прокси.",
+                "The VPN site group takes precedence over the local proxy for selected video servers."), HealthLevel.Info));
+        if (appCount > 0 && !vpn.Contains("googlevideo.com", StringComparer.OrdinalIgnoreCase))
+            rows.Add(new("YouTube · EXE", VpnText(
+                "Если браузер выбран в «Приложениях», локальный прокси может загружать видео вне VPN. Для передачи через VPN добавьте googlevideo.com в активную группу сайтов.",
+                "If your browser is selected in Apps, the local proxy may load video outside the VPN. To route it through the VPN, add googlevideo.com to an active site group."), HealthLevel.Info));
+        return rows;
+    }
+
     private async void RefreshHealth(bool network, bool transfers = false)
     {
         _healthTask?.Cancel();
@@ -52,22 +108,47 @@ public partial class MainWindow
             var route = _routing?.Url;
             var tunnel=_tunnel;
             bool ai=tunnel is { Running:true };
-            var sites=ai ? Selection() : Array.Empty<AiServices.Site>();
+            bool full=ai && tunnel!.UsesAdapter;
+            int appCount=ai && tunnel!.UsesAppRouter ? _settings.VpnApplications?.Length ?? 0 : 0;
+            int siteCount=ai && !full ? _customSites.Length : 0;
+            var sites=ai && !full ? Selection() : Array.Empty<AiServices.Site>();
             int port=_tunnel?.Port ?? 0;
             var domains=AiServices.DomainsFor(sites);
             var activeVpn = ai ? _vpnDomains : Array.Empty<string>();
             var selected=StrategyList.SelectedItem as StrategyItem;
             var strategy=new HealthItem(UiText.English ? "Strategy" : "Стратегия",
                 (UiText.English ? "Active / selected" : "Активна / выбрана") +
-                $" · {HealthCheck.Code(pid.HasValue ? _activeStrategy?.ShortCode : null)} / {HealthCheck.Code(selected?.ShortCode)} · GameFilter {(GameFilterCheck.IsChecked==true?"ON":"OFF")} · YT-proxy {(_settings.YouTubeRelayEnabled?"ON":"OFF")}", HealthLevel.Info);
+                $" · {HealthCheck.Code(pid.HasValue ? _activeStrategy?.ShortCode : null)} / {HealthCheck.Code(selected?.ShortCode)} · GameFilter {(GameFilterCheck.IsChecked==true?"ON":"OFF")}", HealthLevel.Info);
+            var video = VideoDiagnostics(pid.HasValue, full, appCount, activeVpn);
             var tested=_strategies.Where(s=>s.Services.Length>0 || s.Plan!=null).Select(HealthCheck.StrategySummary).ToArray();
             var events=_supportEvents.Snapshot();
             var timeouts=_tgProxy.TimeoutSnapshot();
             var results = await Task.Run(() => {
                 var rows=HealthCheck.Local(_runner.CoreDir,pid,bridge,route);
                 rows.Add(strategy);
+                rows.AddRange(video);
                 rows.AddRange(HealthCheck.Support(_runner.CoreDir,UserIncludePath,UserExcludePath,domains,ai,port,activeVpn));
-                rows.Add(new HealthItem(UiText.Get("Сайты через VPN"),_customSites.Length.ToString(),HealthLevel.Info));
+                if (full)
+                {
+                    bool ready=VpnTunnel.Ready();
+                    string label=UiText.Get("Полный VPN");
+                    rows.Add(new HealthItem(label,ready
+                        ? VpnText("Адаптер и маршруты IPv4 активны. Проверяйте новые подключения.", "Adapter and IPv4 routes active. Check new connections.")
+                        : VpnText("Не подтверждены маршруты VPN. Переподключите VPN.", "VPN routes not confirmed. Reconnect VPN."),
+                        ready ? HealthLevel.Ok : HealthLevel.Warning));
+                }
+                if (appCount > 0)
+                {
+                    bool ready;
+                    try { ready=BrokerClient.Call(new(Operation.TunnelStatus)).Error == null; }
+                    catch (System.IO.IOException) { ready=false; }
+                    rows.Add(new HealthItem(UiText.Get("Приложения Windows") + " · " + appCount,ready
+                        ? VpnText("Фильтр EXE запущен без смены маршрутов Windows. Откройте новое соединение в программе.",
+                            "EXE filter running without changing Windows routes. Open a new connection in your app.")
+                        : VpnText("Фильтр EXE недоступен. Переподключите VPN.", "EXE filter unavailable. Reconnect the VPN."),
+                        ready ? HealthLevel.Info : HealthLevel.Warning));
+                }
+                if (!full) rows.Add(new HealthItem(UiText.Get("Сайты через VPN"),siteCount.ToString(),HealthLevel.Info));
                 if (timeouts.Count > 0)
                     rows.Add(new HealthItem("Telegram · TCP",UiText.English
                         ? $"Direct timeouts · {timeouts.Count} · last at {timeouts.Last:HH:mm:ss}"

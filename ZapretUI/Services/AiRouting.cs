@@ -17,7 +17,7 @@ internal sealed class AiRouting : IDisposable
     private readonly byte[] _response;
     internal string Url { get; }
 
-    internal static string Script(string[] domains, int port, int videoPort = 0, string[]? exclusions = null) =>
+    internal static string Script(string[] domains, int port, int videoPort = 0, string[]? exclusions = null, int pagePort = 0) =>
         "function FindProxyForURL(url,host){host=host.toLowerCase().replace(/\\.$/,'');" +
         "if(!/^(https|wss):/i.test(url))return 'DIRECT';" +
         "var d=" + JsonSerializer.Serialize(domains) +
@@ -27,12 +27,13 @@ internal sealed class AiRouting : IDisposable
             "if(/^https:/i.test(url)&&/" + VideoRelay.Pattern + "/.test(host)){" +
             "var x=" + JsonSerializer.Serialize(exclusions ?? []) + ";" +
             "for(var j=0;j<x.length;j++)if(host===x[j]||dnsDomainIs(host,'.'+x[j]))return 'DIRECT';" +
-            "return 'PROXY 127.0.0.1:" + videoPort + "; DIRECT';}") +
+            "return 'PROXY 127.0.0.1:" + videoPort + "; DIRECT';}" +
+            YouTubePage.PacRule(pagePort, exclusions)) +
         "return 'DIRECT';}";
 
-    public AiRouting(string[] domains, int port, int videoPort = 0, string[]? exclusions = null)
+    public AiRouting(string[] domains, int port, int videoPort = 0, string[]? exclusions = null, int pagePort = 0)
     {
-        string script = Script(domains, port, videoPort, exclusions);
+        string script = Script(domains, port, videoPort, exclusions, pagePort);
         _response = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig\r\n" +
             $"Cache-Control: no-store\r\nContent-Length: {script.Length}\r\nConnection: close\r\n\r\n{script}");
         _listener.ExclusiveAddressUse = true;
@@ -120,15 +121,9 @@ internal sealed class AiRouting : IDisposable
             File.Move(tmp, StateFile, overwrite: previous != null);
         }
         finally { File.Delete(tmp); }
-        try
-        {
-            Set(5, Url);
-            var current = Read();
-            if (current.Url != Url || (current.Flags & 4) == 0) throw new IOException("PAC");
-        }
+        try { SwitchScript(old, Url, Read, Set); }
         catch
         {
-            if (Read().Url == Url) Set(old.Flags, old.Url);
             if (previous == null && Read().Url != Url) File.Delete(StateFile);
             throw;
         }
@@ -140,7 +135,7 @@ internal sealed class AiRouting : IDisposable
         ? UiText.Get("В Windows включён ручной прокси. Проверьте «Параметры → Сеть и Интернет → Прокси-сервер».")
         : (flags & 4) != 0
             ? UiText.Get("В Windows включён другой сценарий прокси. Проверьте «Сеть и Интернет → Прокси-сервер → Использовать сценарий настройки».")
-            : UiText.Get("Настройки сети изменились. Отключите и снова подключите AI Services.");
+            : UiText.Get("Настройки сети изменились. Отключите и снова подключите VPN.");
 
     private static bool OwnUrl(string? url, out int port)
     {
@@ -198,22 +193,57 @@ internal sealed class AiRouting : IDisposable
 
     private static int WithoutPac(int flags) => (flags & ~4) == 0 ? 1 : flags & ~4;
 
+    // Saving the backup can take time. A different VPN may take over before
+    // the write, or while WinINet is publishing the new script.
+    internal static void SwitchScript((int Flags, string Url) previous, string url,
+        Func<(int Flags, string Url)> read, Action<int, string> set)
+    {
+        var current = read();
+        if (current != previous) throw new AiServices.ConfigError(Conflict(current.Flags));
+        try
+        {
+            set(5, url);
+            if (read() != (5, url)) throw new IOException("PAC");
+        }
+        catch
+        {
+            RestoreScript(previous, url, read, set);
+            throw;
+        }
+    }
+
+    internal static void RestoreScript((int Flags, string Url) previous, string url,
+        Func<(int Flags, string Url)> read, Action<int, string> set)
+    {
+        var current = read();
+        if (current.Url != url) return;
+        if (read() != current)
+            throw new AiServices.ConfigError(UiText.Get("Параметры прокси изменились. Повторите подключение."));
+        // Keep any manual proxy / auto-detect flags changed outside ZapretUI.
+        if (current.Flags == 5) set(previous.Flags, previous.Url);
+        else set(WithoutPac(current.Flags), "");
+        if (read().Url == url) throw new IOException("PAC");
+    }
+
     private static void Restore(Backup backup)
     {
         using var lease = SafeFiles.Guard(StateFile);
-        var curr = Read();
-        if (curr.Url == backup.Url)
-        {
-            Set(curr.Flags == 5 ? backup.Flags : WithoutPac(curr.Flags),
-                curr.Flags == 5 ? SafeInactive(backup.InactiveUrl) : "");
-            if (Read().Url == backup.Url) throw new IOException();
-        }
+        RestoreScript((backup.Flags, SafeInactive(backup.InactiveUrl)), backup.Url, Read, Set);
         File.Delete(StateFile);
+    }
+
+    // An interactive removal can fail. The old listener must remain usable
+    // until Windows has stopped referring to its PAC.
+    internal void Disable()
+    {
+        if (_backup == null) return;
+        Restore(_backup);
+        _backup = null;
     }
 
     public void Dispose()
     {
-        try { if (_backup != null) Restore(_backup); }
+        try { Disable(); }
         finally { _stop.Cancel(); _listener.Dispose(); _stop.Dispose(); }
     }
 
@@ -252,6 +282,31 @@ internal sealed class AiRouting : IDisposable
     private static extern nint Broadcast(nint handle, uint message, nint wParam, string section,
         uint flags, uint timeout, out nint result);
 
+    // A broadcast can wait on each hung window. Keep WinINet updates synchronous,
+    // but coalesce their notifications and never wait on other apps on the UI thread.
+    private static readonly object NotificationGate = new();
+    private static bool _notifying, _notifyAgain;
+    private static void NotifyWindows()
+    {
+        lock (NotificationGate)
+        {
+            if (_notifying) { _notifyAgain = true; return; }
+            _notifying = true;
+        }
+        _ = Task.Run(() =>
+        {
+            while (true)
+            {
+                Broadcast(0xffff, 0x001A, 0, @"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 2, 100, out _);
+                lock (NotificationGate)
+                {
+                    if (!_notifyAgain) { _notifying = false; return; }
+                    _notifyAgain = false;
+                }
+            }
+        });
+    }
+
     private static void Set(int flags, string url)
     {
         var items = new Option[] { new() { Kind=1, Value=flags }, new() { Kind=4, Value=Marshal.StringToHGlobalUni(url) } };
@@ -262,7 +317,7 @@ internal sealed class AiRouting : IDisposable
             if (!Apply(0,75,ref list,list.Size)) throw new IOException("WinINet apply", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
             Notify(0,39,0,0);
             Notify(0,37,0,0);
-            Broadcast(0xffff, 0x001A, 0, @"Software\Microsoft\Windows\CurrentVersion\Internet Settings", 2, 100, out _);
+            NotifyWindows();
         }
         finally { pin.Free(); Marshal.FreeHGlobal(items[1].Value); }
     }
